@@ -1,0 +1,21 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="jarlocclient"
+version="${version}"
+displayName="JarLoc Client"
+authors="Fobouz"
+description='''Traducciones de JarLoc para el cliente de Minecraft.'''
+[[mixins]]
+config="jarlocclient.mixins.json"
+[[dependencies.jarlocclient]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+side="CLIENT"
+[[dependencies.jarlocclient]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.200,21.2)"
+side="CLIENT"

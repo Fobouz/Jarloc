@@ -1,0 +1,51 @@
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.google.code.gson:gson:2.11.0'
+    }
+    configurations.classpath {
+        resolutionStrategy {
+            force 'com.google.code.gson:gson:2.11.0'
+        }
+    }
+}
+
+plugins {
+    id 'fabric-loom' version '1.7-SNAPSHOT' apply false
+    id 'maven-publish'
+}
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'java-library'
+    apply plugin: 'maven-publish'
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of((project.findProperty('java_version') ?: '17') as int)
+        }
+        withSourcesJar()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        it.options.release = (project.findProperty('java_version') ?: '17') as int
+        it.options.encoding = "UTF-8"
+    }
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.minecraftforge.net/' }
+        maven { url = 'https://maven.neoforged.net/releases' }
+    }
+    
+    // Common dependencies can be defined here if needed, 
+    // but usually better in specific subprojects or via a 'common' configuration.
+}
+
+allprojects {
+    group = "com.fobouz.jarloc"
+    version = "1.0.0"
+}

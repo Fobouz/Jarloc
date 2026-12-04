@@ -1,0 +1,47 @@
+{
+  "version": "9.7",
+  "license": "BSD-3-Clause",
+  "licenseSource": "https://asm.ow2.io/license.html",
+  "artifacts": [
+    {
+      "name": "asm",
+      "version": "9.7",
+      "file": "asm-9.7.jar",
+      "url": "/asm/asm-9.7.jar",
+      "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7/asm-9.7.jar",
+      "checksumSource": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7/asm-9.7.jar.sha256",
+      "sha256": "adf46d5e34940bdf148ecdd26a9ee8eea94496a72034ff7141066b3eea5c4e9d",
+      "size": 125428
+    },
+    {
+      "name": "asm-tree",
+      "version": "9.7",
+      "file": "asm-tree-9.7.jar",
+      "url": "/asm/asm-tree-9.7.jar",
+      "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.7/asm-tree-9.7.jar",
+      "checksumSource": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.7/asm-tree-9.7.jar.sha256",
+      "sha256": "62f4b3bc436045c1acb5c3ba2d8ec556ec3369093d7f5d06c747eb04b56d52b1",
+      "size": 51934
+    },
+    {
+      "name": "asm-util",
+      "version": "9.7",
+      "file": "asm-util-9.7.jar",
+      "url": "/asm/asm-util-9.7.jar",
+      "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.7/asm-util-9.7.jar",
+      "checksumSource": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.7/asm-util-9.7.jar.sha256",
+      "sha256": "37a6414d36641973f1af104937c95d6d921b2ddb4d612c66c5a9f2b13fc14211",
+      "size": 93784
+    },
+    {
+      "name": "asm-analysis",
+      "version": "9.7",
+      "file": "asm-analysis-9.7.jar",
+      "url": "/asm/asm-analysis-9.7.jar",
+      "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.7/asm-analysis-9.7.jar",
+      "checksumSource": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.7/asm-analysis-9.7.jar.sha256",
+      "sha256": "7bc6bcbc21379948a0c8c467fb0f864206e5b818f6bc0b546872f5c9f941556f",
+      "size": 34776
+    }
+  ]
+}

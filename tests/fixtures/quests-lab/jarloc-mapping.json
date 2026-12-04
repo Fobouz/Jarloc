@@ -1,0 +1,12 @@
+{
+  "meta": { "version": "1.0", "target_lang": "es_es", "purpose": "Controlled mission injection fixture; no translation provider used" },
+  "mappings": {
+    "JarLoc Quest Lab": "Laboratorio de misiones JarLoc",
+    "A small translation test": "Una pequeña prueba de traducción",
+    "Complete the checkmark task": "Completa la tarea de confirmación",
+    "&6Welcome to the JarLoc mission test.": "&6Bienvenido a la prueba de misiones de JarLoc.",
+    "This paragraph is deliberately longer than two hundred characters so that the translation test covers complete mission descriptions rather than only short labels. Open the task, mark it as complete, and claim the three apples without changing the mission data.": "Este párrafo supera los doscientos caracteres para comprobar que se traducen las descripciones completas de las misiones y no solamente sus títulos. Abre la tarea, márcala como completada y recoge las tres manzanas sin modificar los datos de la misión.",
+    "Bring one stone": "Trae una piedra",
+    "Collect one stone after finishing the first mission.": "Consigue una piedra después de terminar la primera misión."
+  }
+}

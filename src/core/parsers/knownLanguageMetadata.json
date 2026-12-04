@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "path": "assets/explorerscompass/lang/en_us.json",
+      "sha256": "83e8f55b2744174516862028817f9a7f5b1d5e97d10889de28a70b9ba61b566e",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 7
+        }
+      ]
+    },
+    {
+      "path": "assets/explorerscompass/lang/es_es.json",
+      "sha256": "4bd0119204db2358c8724d8e57dc2d9f8bd877ca8f8eed88b926fd34bb3a5507",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 7
+        }
+      ]
+    },
+    {
+      "path": "assets/jei/lang/en_us.json",
+      "sha256": "4bd76d7a8b15aca4120481ae3427246cf2b1ad9b2dc8e90cedbac35148646c01",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 9
+        }
+      ]
+    },
+    {
+      "path": "assets/jei/lang/es_es.json",
+      "sha256": "e19470c5c83fff3f4e40cd1eeda2547f9d1c5ef2aa5e31421c16d2795fbca90d",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 9
+        }
+      ]
+    },
+    {
+      "path": "assets/naturescompass/lang/en_us.json",
+      "sha256": "499b99ce395ab923b6e6f0ea5eb5b577db52333a03bc95d64b9e86ebb889a27b",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 8
+        }
+      ]
+    },
+    {
+      "path": "assets/naturescompass/lang/es_es.json",
+      "sha256": "bdc65a76516c6f1579b63512491424736f18fbcf122ea2bfc3532a69798fcf53",
+      "metadataKeys": [
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 8
+        }
+      ]
+    },
+    {
+      "path": "assets/tconstruct/lang/en_us.json",
+      "sha256": "8e61bfe07b0b693df2e24973dcf0b680c21b540acb2f326406a244be4048e94d",
+      "metadataKeys": [
+        "_comment",
+        "__comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "_comment",
+          "definitions": 89
+        },
+        {
+          "key": "__comment",
+          "definitions": 21
+        }
+      ]
+    },
+    {
+      "path": "assets/tconstruct/lang/es_es.json",
+      "sha256": "e0c423f819973a147e41b1be3c520fd656790f1c4d08f9703c34982ec8939972",
+      "metadataKeys": [
+        "__comment",
+        "_comment"
+      ],
+      "duplicateCounts": [
+        {
+          "key": "__comment",
+          "definitions": 22
+        },
+        {
+          "key": "_comment",
+          "definitions": 80
+        }
+      ]
+    }
+  ]
+}

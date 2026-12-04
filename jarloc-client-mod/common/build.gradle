@@ -1,0 +1,13 @@
+plugins {
+    id 'fabric-loom'
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    
+    // We use Fabric Loader in common just for the @Mixin annotations and such, 
+    // but we don't depend on Fabric API here usually, unless using Architectury.
+    // For this simple setup, we just need the basic libraries.
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+}

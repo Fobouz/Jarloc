@@ -1,0 +1,28 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+issueTrackerURL="https://github.com/fobouz/jarlocclient/issues"
+
+[[mods]]
+modId="jarlocclient"
+version="${version}"
+displayName="Jarloc Client"
+authors="Fobouz"
+description='''
+Cliente de traducción dinámica para Jarloc.
+'''
+logoFile="icon.png"
+
+[[dependencies.jarlocclient]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.jarlocclient]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"

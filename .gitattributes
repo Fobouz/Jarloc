@@ -1,0 +1,7 @@
+# Frozen laboratory evidence includes SHA256 checks of exact bytes.
+# Preserve original LF/CRLF instead of changing it on Windows checkout.
+benchmarks/** -text whitespace=cr-at-eol
+# Upstream snapshots keep their original whitespace as part of their hashes.
+benchmarks/es_ES/sources/** -text -whitespace
+src/core/translators/hymt2Glossary.json -text whitespace=cr-at-eol
+public/asm/*.jar binary

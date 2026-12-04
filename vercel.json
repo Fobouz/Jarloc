@@ -1,0 +1,11 @@
+{
+    "framework": "vite",
+    "buildCommand": "npm run build:beta",
+    "outputDirectory": "dist-beta",
+    "rewrites": [
+        {
+            "source": "/(.*)",
+            "destination": "/index.html"
+        }
+    ]
+}

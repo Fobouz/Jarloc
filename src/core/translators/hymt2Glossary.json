@@ -1,0 +1,124 @@
+{
+  "locale": "es_ES",
+  "style": {
+    "address": "tuteo",
+    "click": "clic",
+    "default": "predeterminado",
+    "ui_case": "sentence case",
+    "code": "Never translate code identifiers, namespace/path syntax, placeholders or units"
+  },
+  "terms": [
+    {
+      "en": "item",
+      "es": "objeto"
+    },
+    {
+      "en": "ingredient",
+      "es": "ingrediente"
+    },
+    {
+      "en": "recipe",
+      "es": "receta"
+    },
+    {
+      "en": "crafting",
+      "es": "fabricación"
+    },
+    {
+      "en": "smelting",
+      "es": "fundición"
+    },
+    {
+      "en": "blasting",
+      "es": "fundición en alto horno"
+    },
+    {
+      "en": "smoking",
+      "es": "ahumado"
+    },
+    {
+      "en": "brewing",
+      "es": "elaboración de pociones"
+    },
+    {
+      "en": "stack",
+      "es": "pila",
+      "note": "Pila de objetos; no confundir con lote de fabricación"
+    },
+    {
+      "en": "batch",
+      "es": "lote"
+    },
+    {
+      "en": "tooltip",
+      "es": "descripción emergente"
+    },
+    {
+      "en": "bookmark",
+      "es": "marcador"
+    },
+    {
+      "en": "favorite",
+      "es": "favorito"
+    },
+    {
+      "en": "saturation",
+      "es": "saturación"
+    },
+    {
+      "en": "serving",
+      "es": "ración"
+    },
+    {
+      "en": "straw",
+      "es": "paja"
+    },
+    {
+      "en": "mushroom",
+      "es": "seta"
+    },
+    {
+      "en": "vanilla",
+      "es": "juego base",
+      "note": "No añadir mecánicas distintas del original"
+    },
+    {
+      "en": "composting",
+      "es": "compostaje"
+    },
+    {
+      "en": "smelt",
+      "es": "fundir"
+    },
+    {
+      "en": "mode",
+      "es": "modo"
+    },
+    {
+      "en": "dev mode",
+      "es": "modo de desarrollo"
+    },
+    {
+      "en": "cheat mode",
+      "es": "modo de trucos"
+    },
+    {
+      "en": "edit mode",
+      "es": "modo de edición"
+    }
+  ],
+  "immutable_examples": [
+    "JEI",
+    "EMI",
+    "Farmer's Delight",
+    "%MODNAME",
+    "XP",
+    "mB",
+    "EmiStack.EMPTY",
+    "SlotWidget.recipeContext(this)",
+    "null",
+    "modId[:name[:meta]]",
+    "[namespace]",
+    "[path]"
+  ]
+}

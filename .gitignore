@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-beta/
+release-review/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Gradle & Java build
+**/.gradle/
+**/build/
+**/run/
+*.class
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & local secrets
+.env
+.env.local
+.env.*
+!.env.example

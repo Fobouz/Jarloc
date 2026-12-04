@@ -1,0 +1,13 @@
+{
+    "required": true,
+    "package": "com.fobouz.jarloc.mixin",
+    "compatibilityLevel": "JAVA_17",
+    "mixins": [
+        "MixinTextRenderer",
+        "MixinText",
+    "MixinTranslationStorage"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

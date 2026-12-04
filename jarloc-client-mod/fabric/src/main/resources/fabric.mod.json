@@ -1,0 +1,30 @@
+{
+    "schemaVersion": 1,
+    "id": "jarloc-client",
+    "version": "${version}",
+    "name": "Jarloc Client",
+    "description": "Cliente de traducción dinámica para Jarloc.",
+    "authors": [
+        "Fobouz"
+    ],
+    "contact": {
+        "homepage": "https://github.com/Fobouz/Jarloc-Core-2.0",
+        "sources": "https://github.com/Fobouz/Jarloc-Core-2.0/tree/fix/translation-integrity/jarloc-client-mod"
+    },
+    "license": "MIT",
+    "environment": "client",
+    "entrypoints": {
+        "client": [
+            "com.fobouz.jarloc.JarlocFabric"
+        ]
+    },
+    "mixins": [
+        "jarloc-fabric.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=${minimum_loader}",
+        "minecraft": "${minecraft_version}",
+        "java": ">=${java_version}",
+        "fabric-api": "*"
+    }
+}

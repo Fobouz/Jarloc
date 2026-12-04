@@ -1,0 +1,15 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "com.fobouz.jarloc.mixin",
+    "compatibilityLevel": "JAVA_17",
+    "refmap": "jarlocclient.refmap.json",
+    "client": [
+        "MixinClientLanguage",
+        "MixinLanguage",
+        "MixinFtbQuestText"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

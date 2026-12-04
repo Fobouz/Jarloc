@@ -1,0 +1,33 @@
+{
+    id: "6A61724C6F630001"
+    filename: "jarloc_lab"
+    title: "JarLoc Quest Lab"
+    icon: "minecraft:book"
+    order_index: 0
+    quests: [
+        {
+            id: "6A61724C6F630010"
+            title: "A small translation test"
+            subtitle: "Complete the checkmark task"
+            description: [
+                "&6Welcome to the JarLoc mission test."
+                "This paragraph is deliberately longer than two hundred characters so that the translation test covers complete mission descriptions rather than only short labels. Open the task, mark it as complete, and claim the three apples without changing the mission data."
+                "This line has no translation and must stay readable."
+            ]
+            x: 0.0d
+            y: 0.0d
+            tasks: [{ id: "6A61724C6F630011", type: "checkmark" }]
+            rewards: [{ id: "6A61724C6F630012", type: "item", item: "minecraft:apple", count: 3 }]
+        }
+        {
+            id: "6A61724C6F630020"
+            title: "Bring one stone"
+            description: ["Collect one stone after finishing the first mission."]
+            dependencies: ["6A61724C6F630010"]
+            x: 2.0d
+            y: 0.0d
+            tasks: [{ id: "6A61724C6F630021", type: "item", item: "minecraft:stone", count: 1L }]
+            rewards: [{ id: "6A61724C6F630022", type: "item", item: "minecraft:diamond", count: 1 }]
+        }
+    ]
+}

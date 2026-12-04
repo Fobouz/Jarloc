@@ -1,0 +1,43 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.minecraftforge.net/' }
+        maven { url = 'https://maven.neoforged.net/releases' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.google.code.gson:gson:2.11.0'
+    }
+    configurations.classpath {
+        resolutionStrategy {
+            force 'com.google.code.gson:gson:2.11.0'
+        }
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.5.0'
+}
+
+rootProject.name = 'jarloc-client'
+
+// Forge has independent sources; avoid configuring the other loaders for a Forge-only build.
+if (providers.gradleProperty('jarlocLoader').orNull == 'forge') {
+    include 'forge'
+} else if (providers.gradleProperty('jarlocLoader').orNull == 'fabric') {
+    include 'fabric'
+} else if (providers.gradleProperty('jarlocLoader').orNull == 'neoforge') {
+    include 'neoforge'
+} else {
+    include 'common'
+    include 'fabric'
+    include 'forge'
+    include 'neoforge'
+}
