@@ -186,7 +186,7 @@ const Header = ({
 
                 {/* Ko-fi Button */}
                 <a
-                    href="https://ko-fi.com/foboz"
+                    href="https://ko-fi.com/fouboz"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-2 rounded-lg bg-red-500/10 border border-red-500/50 text-red-400 hover:bg-red-500/20 transition-all flex items-center justify-center"

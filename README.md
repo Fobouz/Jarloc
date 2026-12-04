@@ -65,6 +65,8 @@ Los hashes publicados están fijados en `src/core/prism/install.js` y documentad
 
 JarLoc no está afiliado a Mojang ni a Microsoft. Al reportar errores, revisá y quitá claves API o datos personales antes de compartir registros, e indicá navegador, versión de Minecraft, loader y pasos para reproducir.
 
+[Apoyar el proyecto en Ko-fi](https://ko-fi.com/fouboz).
+
 ---
 
 ## English quick start
