@@ -3,6 +3,7 @@ import { discoverGeminiModels } from '../core/translators/gemini.js';
 import { discoverLocalModels } from '../core/translators/localLLM.js';
 import { discoverOpenAIModels, PROVIDERS_CONFIG } from '../core/translators/openaiCompatible.js';
 import { hyMT2BaseUrl } from '../core/translators/hymt2Endpoint.js';
+import { SMART_ROUTABLE_PROVIDERS } from '../core/translation/modelRouter.js';
 import { browserCredentialStorage, readCredentials, saveCredential, forgetCredential, CREDENTIAL_KEYS } from '../core/storage/apiCredentials.js';
 
 const HY_MODEL = 'hy-mt2-1.8b-q8';
@@ -58,31 +59,71 @@ export const useAIConnection = (log) => {
     rememberedRef.current = rememberedKeys;
 
     const [modelsList, setModelsList] = useState([]);
-    const [selectedModel, setSelectedModel] = useState('');
+    const [selectedModel, setSelectedModelState] = useState('');
     const [connectionStatus, setConnectionStatus] = useState('idle');
+    const [connectedProviders, setConnectedProviders] = useState({});
+    const [smartRoutingEnabled, setSmartRoutingEnabled] = useState(true);
     const generationRef = useRef(0);
     const activeControllerRef = useRef(null);
     const providerRef = useRef(provider);
     const apiKeysRef = useRef(apiKeys);
     const selectedModelRef = useRef(selectedModel);
+    const connectedProvidersRef = useRef(connectedProviders);
 
     // Runtime consumers read current values from refs without waiting for effects.
     providerRef.current = provider;
     apiKeysRef.current = apiKeys;
     selectedModelRef.current = selectedModel;
+    connectedProvidersRef.current = connectedProviders;
 
-    const invalidateConnection = () => {
+    const setSelectedModel = (model) => {
+        selectedModelRef.current = model;
+        setSelectedModelState(model);
+        setConnectedProviders(prev => {
+            const active = prev[providerRef.current];
+            if (!active || active.model === model) return prev;
+            return { ...prev, [providerRef.current]: { ...active, model } };
+        });
+    };
+
+    const invalidateConnection = (targetProvider = providerRef.current) => {
         generationRef.current += 1;
         activeControllerRef.current?.abort();
         activeControllerRef.current = null;
-        setModelsList([]);
-        setSelectedModel('');
-        setConnectionStatus('idle');
+        setConnectedProviders(prev => {
+            if (!Object.hasOwn(prev, targetProvider)) return prev;
+            const next = { ...prev };
+            delete next[targetProvider];
+            connectedProvidersRef.current = next;
+            return next;
+        });
+        if (targetProvider === providerRef.current) {
+            setModelsList([]);
+            selectedModelRef.current = '';
+            setSelectedModelState('');
+            setConnectionStatus('idle');
+        }
     };
 
     const setProvider = (nextProvider) => {
-        if (nextProvider !== provider) invalidateConnection();
+        if (nextProvider === provider) return;
+        generationRef.current += 1;
+        activeControllerRef.current?.abort();
+        activeControllerRef.current = null;
+        providerRef.current = nextProvider;
         setProviderState(nextProvider);
+        const existing = connectedProvidersRef.current[nextProvider];
+        if (existing) {
+            setModelsList(existing.models);
+            selectedModelRef.current = existing.model;
+            setSelectedModelState(existing.model);
+            setConnectionStatus('success');
+        } else {
+            setModelsList([]);
+            selectedModelRef.current = '';
+            setSelectedModelState('');
+            setConnectionStatus('idle');
+        }
     };
     const localUrl = provider === 'hymt2' ? hyUrl : localUrlState;
     const setLocalUrl = (value) => {
@@ -121,14 +162,23 @@ export const useAIConnection = (log) => {
         setCredentialNotices(prev => ({ ...prev, [provider]: removed ? 'Clave borrada de JarLoc en este navegador. No se revocó en el proveedor.' : 'La clave se quitó de esta sesión, pero no se pudo borrar del navegador. Revisá los datos de este sitio.' }));
     };
     const clearAllApiKeys = () => {
-        invalidateConnection();
+        generationRef.current += 1;
+        activeControllerRef.current?.abort();
+        activeControllerRef.current = null;
         const storage = browserCredentialStorage();
         const removed = Object.keys(CREDENTIAL_KEYS).map(key => forgetCredential(storage, key)).every(Boolean);
         apiKeysRef.current = {};
+        connectedProvidersRef.current = {};
+        setConnectedProviders({});
+        setModelsList([]);
+        selectedModelRef.current = '';
+        setSelectedModelState('');
+        setConnectionStatus('idle');
         setApiKeys({}); rememberedRef.current = {}; setRememberedKeys({}); setLegacyKeys({});
         setCredentialNotices({});
         return removed;
     };
+    const disconnectProvider = (targetProvider) => invalidateConnection(targetProvider);
     const hyToken = apiKeys.hymt2 || '';
     const handleHyTokenChange = (value) => {
         if (value !== hyToken) invalidateConnection();
@@ -146,7 +196,8 @@ export const useAIConnection = (log) => {
         const connectedKeys = apiKeys;
         setConnectionStatus('loading');
         setModelsList([]);
-        setSelectedModel('');
+        selectedModelRef.current = '';
+        setSelectedModelState('');
         const providerName = connectedProvider === 'local' ? 'Local LLM' :
             connectedProvider === 'hymt2' ? 'Hy-MT2 experimental' :
                 connectedProvider === 'gemini' ? 'Google Gemini' :
@@ -173,8 +224,18 @@ export const useAIConnection = (log) => {
                     : 'Conexión disponible, pero no se pudo completar el guardado de la clave. Revisá los datos de este sitio antes de cerrar.' }));
                 if (saved) setLegacyKeys(prev => ({ ...prev, [connectedProvider]: false }));
             }
+            const nextEntry = {
+                provider: connectedProvider,
+                model: validModels[0],
+                models: validModels,
+                localUrl: connectedUrl,
+                connectedAt: Date.now()
+            };
+            connectedProvidersRef.current = { ...connectedProvidersRef.current, [connectedProvider]: nextEntry };
+            setConnectedProviders(prev => ({ ...prev, [connectedProvider]: nextEntry }));
             setModelsList(validModels);
-            setSelectedModel(validModels[0]);
+            selectedModelRef.current = validModels[0];
+            setSelectedModelState(validModels[0]);
             setConnectionStatus('success');
             log(`Conectado. ${validModels.length} modelos encontrados.`, 'success');
         } catch (err) {
@@ -184,6 +245,12 @@ export const useAIConnection = (log) => {
         }
     };
 
+    const routableConnections = Object.values(connectedProviders).filter(entry =>
+        SMART_ROUTABLE_PROVIDERS.has(entry.provider) && (entry.provider === 'local' || Boolean(apiKeys[entry.provider]))
+    );
+    const routableConnectionsRef = useRef(routableConnections);
+    routableConnectionsRef.current = routableConnections;
+
     return {
         provider, setProvider,
         localUrl, setLocalUrl,
@@ -192,6 +259,9 @@ export const useAIConnection = (log) => {
         modelsList, setModelsList,
         selectedModel, setSelectedModel,
         connectionStatus, setConnectionStatus,
+        connectedProviders, routableConnections, routableConnectionsRef,
+        smartRoutingEnabled, setSmartRoutingEnabled,
+        disconnectProvider,
         handleApiKeyChange,
         rememberKey: Boolean(rememberedKeys[provider]), setRememberKey,
         legacyKey: Boolean(legacyKeys[provider]), credentialNotice: credentialNotices[provider] || '',

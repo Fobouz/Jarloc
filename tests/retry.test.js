@@ -63,3 +63,30 @@ test('Retry-After is parsed from the actual HTTP response and its minimum is hon
     await retryTranslation(async () => { if (++calls === 1) throw failure; return {}; }, { wait: async ms => { waited += ms; } });
     assert.equal(waited, 3000);
 });
+
+test('empty provider responses are retryable and overloadMinDelayMs increases backoff on 503', async t => {
+    let fetchCalls = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        fetchCalls++;
+        return fetchCalls === 1
+            ? new Response(JSON.stringify({ choices: [{ message: { content: '' } }] }), { status: 200 })
+            : new Response(JSON.stringify({ choices: [{ message: { content: '{"k":"Hola"}' } }] }), { status: 200 });
+    });
+    const waits = [];
+    const result = await retryTranslation(
+        () => translateWithOpenAICompatible('openrouter', 'fake', 'openrouter/free', '{"k":"Hello"}', 'es'),
+        { wait: async ms => waits.push(ms) }
+    );
+    assert.deepEqual(result, { k: 'Hola' });
+    assert.equal(fetchCalls, 2);
+    assert.equal(waits.reduce((sum, ms) => sum + ms, 0), 2000);
+
+    const overloadWaits = [];
+    let overloadCalls = 0;
+    const recovered = await retryTranslation(async () => {
+        if (++overloadCalls < 3) throw Object.assign(new Error('High demand'), { status: 503 });
+        return { k: 'Listo' };
+    }, { overloadMinDelayMs: 6000, wait: async ms => overloadWaits.push(ms) });
+    assert.deepEqual(recovered, { k: 'Listo' });
+    assert.equal(overloadWaits.reduce((sum, ms) => sum + ms, 0), 18000);
+});

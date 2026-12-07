@@ -21,6 +21,7 @@ const Header = ({
     modelsList, selectedModel, setSelectedModel,
     targetLang, setTargetLang,
     onConnect, connectionStatus,
+    connectedProviders = {},
     rememberKey, onRememberKeyChange, legacyKey, credentialNotice, onClearKey,
     isJavaReady, javaEnabled = true
 }) => {
@@ -76,12 +77,14 @@ const Header = ({
                             key={p}
                             onClick={() => setProvider(p)}
                             aria-pressed={provider === p}
+                            data-connected={connectedProviders[p] ? 'true' : undefined}
                             className={`px-3 py-1.5 rounded-md text-sm transition-all capitalize ${provider === p
                                 ? 'bg-purple-500 text-white'
                                 : 'text-gray-400 hover:text-white'
                                 }`}
                         >
                             {p === 'hymt2' ? 'Hy-MT2 experimental' : p}
+                            {connectedProviders[p] && <span aria-hidden="true" className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 ml-1.5 align-middle" />}
                         </button>
                     ))}
                 </div>

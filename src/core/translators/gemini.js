@@ -2,7 +2,7 @@
  * gemini.js
  * Conexión con Google Gemini API.
  */
-import { explainRateLimit } from './providerErrors.js';
+import { explainRateLimit, parseRetryAfterFromMessage } from './providerErrors.js';
 
 const parseRetryAfterMs = (res) => {
     const retryAfter = res?.headers?.get?.('Retry-After');
@@ -28,8 +28,10 @@ const buildHttpError = async (res, fallbackCode, fallbackMessage) => {
         : detail;
     const error = new Error(explainRateLimit(status, message));
     error.status = status;
-    const retryAfterMs = parseRetryAfterMs(res);
-    if (retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
+    const retryAfterMs = parseRetryAfterFromMessage(detail);
+    const headerRetryAfterMs = parseRetryAfterMs(res);
+    if (headerRetryAfterMs !== undefined) error.retryAfterMs = headerRetryAfterMs;
+    else if (Number(status) === 429 && retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
     return error;
 };
 
@@ -162,7 +164,7 @@ export const translateWithGemini = async (apiKey, model, text, targetLang, { tim
             error.status = status;
             throw error;
         }
-        if (!data.candidates?.[0]?.content?.parts?.[0]?.text) throw new Error("La IA no generó respuesta.");
+        if (!data.candidates?.[0]?.content?.parts?.[0]?.text) throw Object.assign(new Error("La IA no generó respuesta."), { code: 'EMPTY_RESPONSE', retryable: true });
 
         let txt = data.candidates[0].content.parts[0].text;
         txt = txt.trim().replace(/^```json\s*/, '').replace(/^```\s*/, '').replace(/```$/, '').trim();

@@ -28,7 +28,8 @@ export const useBatchProcessing = (
     basePacks,
     log,
     translationDelay = 1500, // New: configurable delay between chunks
-    engineKey = 'api'
+    engineKey = 'api',
+    hardcodedMode = false
 ) => {
     const [reuseExisting, setReuseExisting] = useState(false);
     const [minecraftVersion, setMinecraftVersion] = useState('1.20.1');
@@ -226,7 +227,7 @@ export const useBatchProcessing = (
                                     newBatchFiles[i].status = 'warning';
                                     newBatchFiles[i].summary = 'Sin archivos de idioma ni guías (Batch .class múltiple no validado)';
                                     log(`[Batch] ${newBatchFiles[i].name}: sin archivos de idioma ni guías (Batch .class múltiple no validado) - Omitido.`, 'warning');
-                                } else if (classPaths.length === 1) {
+                                } else if (hardcodedMode && classPaths.length === 1) {
                                     resourcePaths.push(classPaths[0]);
                                 }
                             }
@@ -259,16 +260,18 @@ export const useBatchProcessing = (
                                     try { checkpoint = await loadCheckpoint(id); }
                                     catch (error) { throw new Error('PAUSE_REQUESTED: no se pudo recuperar el progreso: ' + error.message); }
                                     const assertActive = () => { if (!isActive()) throw new Error('Traducción detenida por el usuario.'); };
-                                    const result = await translateModLanguages(loadedZip, targetLang, async (content, path, acceptUnit) => {
+                                    const result = await translateModLanguages(loadedZip, targetLang, async (content, path, acceptUnit, chunkMeta) => {
                                         translationRequested = true;
+                                        if (chunkMeta && chunkMeta.totalChunks > 1) {
+                                            log(`[Batch] ${newBatchFiles[i].name}: bloque ${chunkMeta.chunkIndex + 1}/${chunkMeta.totalChunks} (${chunkMeta.totalKeys} claves pendientes)...`, 'info');
+                                        }
                                         return processSingleFileTranslation(JSON.stringify(content), selectedModelRef.current || selectedModel, targetLang, localUrl, true, operationStatusRef, translationDelay, newBatchFiles[i].name + ':' + path, {
                                             memoryResource: path,
+                                            workload: chunkMeta,
                                             ...(acceptUnit ? { onValidated: (keyPath, value) => acceptUnit(keyPath[0], value) } : {})
                                         }, controller.signal);
                                     }, checkpoint, async () => {
                                         while (batchStatusRef.current === 'paused' && isActive()) await delay(250, controller.signal);
-                                        assertActive();
-                                        await delay(translationDelay, controller.signal);
                                         assertActive();
                                     }, async (files, progress) => {
                                         assertActive();
@@ -281,7 +284,7 @@ export const useBatchProcessing = (
                                         reuseExisting, assertActive,
                                         unitCheckpoints: engineKey !== 'api',
                                         continueOnTranslationError: engineKey !== 'api',
-                                        onSourceRepair: repair => log(`[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
+                                        onSourceRepair: repair => log(repair.kind === 'non-string-values' ? `[Fuente] ${repair.path}: ${repair.reason}` : `[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
                                         onIgnoredExisting: entry => log(`[Idioma incluido] ${entry.path}: ${entry.key} necesita nueva traducción por variables o formato distintos.`, 'warning')
                                     });
                                     pendingLanguages = result.pending.length;
@@ -319,20 +322,25 @@ export const useBatchProcessing = (
                                         else source = langPath.includes('/lang/') ? await parseModLanguageJSON(text, langPath, repair => log(`[Fuente] ${repair.path}: ${repair.reason}`, 'warning')) : JSON.parse(text);
                                     }
                                     if (!isActive()) break;
-                                    translationRequested = true;
-                                    try {
-                                        finalTranslation = await processSingleFileTranslation(JSON.stringify(source), selectedModelRef?.current || selectedModel, targetLang, localUrl, true, operationStatusRef, translationDelay, `${newBatchFiles[i].name}:${langPath}`, {
-                                            path: langPath, content: text,
-                                            onFallback: recordFallback(langPath)
-                                        }, controller.signal);
-                                    } catch (error) {
-                                        if (!isActive() || engineKey === 'api' || !packOnly || error.checkpointFailure) throw error;
+                                    const hasEntries = Array.isArray(source) ? source.length > 0 : Object.keys(source || {}).length > 0;
+                                    if (!hasEntries) {
                                         finalTranslation = source;
-                                        const pending = Object.keys(source).map(key => ({ path: langPath, key, reason: 'Recurso no completado; original conservado' }));
-                                        pendingLanguages += pending.length;
-                                        newBatchFiles[i].retryable = true;
-                                        newBatchFiles[i].pendingTranslations.push(...pending);
-                                        log(`[Batch] ${langPath}: se conserva el recurso original y continúa el lote. ${error.message}`, 'warning');
+                                    } else {
+                                        translationRequested = true;
+                                        try {
+                                            finalTranslation = await processSingleFileTranslation(JSON.stringify(source), selectedModelRef?.current || selectedModel, targetLang, localUrl, true, operationStatusRef, translationDelay, `${newBatchFiles[i].name}:${langPath}`, {
+                                                path: langPath, content: text,
+                                                onFallback: recordFallback(langPath)
+                                            }, controller.signal);
+                                        } catch (error) {
+                                            if (!isActive() || engineKey === 'api' || !packOnly || error.checkpointFailure) throw error;
+                                            finalTranslation = source;
+                                            const pending = Object.keys(source).map(key => ({ path: langPath, key, reason: 'Recurso no completado; original conservado' }));
+                                            pendingLanguages += pending.length;
+                                            newBatchFiles[i].retryable = true;
+                                            newBatchFiles[i].pendingTranslations.push(...pending);
+                                            log(`[Batch] ${langPath}: se conserva el recurso original y continúa el lote. ${error.message}`, 'warning');
+                                        }
                                     }
                                     if (!isActive()) break;
                                     if (writtenOutputs.has(outputPath)) {

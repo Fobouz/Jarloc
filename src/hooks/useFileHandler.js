@@ -52,6 +52,7 @@ export const useFileHandler = (log) => {
     const [basePacks, setBasePacks] = useState([]);
     const [fileStatuses, setFileStatuses] = useState({}); // { [path]: 'pending' | 'translated' | 'error' | 'class' }
     const [translationDelay, setTranslationDelay] = useState(1500); // ms between file translations
+    const [autoRateLimit, setAutoRateLimit] = useState(true);
     const [langFileMap, setLangFileMap] = useState(null); // Mapeo archivo→keys para sistema lang moderno
 
     const handleBasePacks = (e) => {
@@ -191,7 +192,13 @@ export const useFileHandler = (log) => {
             } catch (e) {
                 if (!isCurrent()) return;
                 console.error(e);
-                log(/\.json$/i.test(f.name) ? e.message : 'No se pudo importar el archivo: ' + e.message, 'error');
+                if (/^(mmc-pack|modrinth\.index|manifest|pack)\.json$/i.test(f.name)) {
+                    log('Este archivo es un manifiesto del launcher, no un archivo de idioma. Para traducir un modpack instalado, usá "¿Modpack instalado? Selecciona su carpeta" o seleccioná los archivos .jar dentro de mods/.', 'error');
+                } else if ((!/\.[a-z0-9]{1,8}$/i.test(f.name) && f.size === 0) || /could not be found|NotFoundError|Is a directory|directory/i.test(e?.message || '')) {
+                    log('Parece que arrastraste una carpeta en lugar de archivos. Para un modpack instalado usá el botón "¿Modpack instalado? Selecciona su carpeta" o abrí la carpeta mods/ y seleccioná los archivos .jar.', 'error');
+                } else {
+                    log(/\.json$/i.test(f.name) ? e.message : 'No se pudo importar el archivo: ' + e.message, 'error');
+                }
             }
         }
     };
@@ -403,6 +410,7 @@ export const useFileHandler = (log) => {
         basePacks, setBasePacks,
         fileStatuses, setFileStatuses,
         translationDelay, setTranslationDelay,
+        autoRateLimit, setAutoRateLimit,
         langFileMap,
         handleBasePacks,
         handleFile,

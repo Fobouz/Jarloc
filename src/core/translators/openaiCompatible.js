@@ -1,5 +1,5 @@
 
-import { explainRateLimit } from './providerErrors.js';
+import { explainRateLimit, parseRetryAfterFromMessage } from './providerErrors.js';
 
 export const PROVIDERS_CONFIG = {
     groq: {
@@ -154,7 +154,8 @@ export const translateWithOpenAICompatible = async (providerKey, apiKey, model, 
 
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
-                const error = new Error(explainRateLimit(res.status, `Error ${res.status}: ${errData.error?.message || res.statusText || 'El proveedor no pudo completar la solicitud.'}`));
+                const detail = errData.error?.message || res.statusText || 'El proveedor no pudo completar la solicitud.';
+                const error = new Error(explainRateLimit(res.status, `Error ${res.status}: ${detail}`));
                 error.status = res.status;
                 const retryAfter = res.headers?.get?.('Retry-After');
                 if (retryAfter) {
@@ -162,11 +163,15 @@ export const translateWithOpenAICompatible = async (providerKey, apiKey, model, 
                     const milliseconds = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
                     if (Number.isFinite(milliseconds)) error.retryAfterMs = Math.max(0, milliseconds);
                 }
+                if (error.retryAfterMs === undefined && Number(res.status) === 429) {
+                    const parsedMs = parseRetryAfterFromMessage(detail);
+                    if (parsedMs !== undefined) error.retryAfterMs = parsedMs;
+                }
                 throw error;
             }
 
             const data = await res.json();
-            if (!data.choices?.[0]?.message?.content) throw new Error("La IA no generó respuesta.");
+            if (!data.choices?.[0]?.message?.content) throw Object.assign(new Error("La IA no generó respuesta."), { code: 'EMPTY_RESPONSE', retryable: true });
 
             let txt = data.choices[0].message.content;
             txt = txt.trim().replace(/^```json\s*/, '').replace(/^```\s*/, '').replace(/```$/, '').trim();

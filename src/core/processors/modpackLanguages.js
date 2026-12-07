@@ -168,11 +168,13 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
             missing.push([key, value]);
         }
         let unavailable = null;
+        const totalChunks = Math.ceil(missing.length / 25);
         for (let offset = 0; offset < missing.length; offset += 25) {
             if (!unavailable) await beforeChunk();
             assertActive();
             const chunk = missing.slice(offset, offset + 25);
             const request = Object.fromEntries(chunk);
+            const chunkMeta = { chunkIndex: Math.floor(offset / 25), totalChunks, totalKeys: missing.length, chunkKeys: chunk.length };
             let checkpointError;
             const acceptUnit = async (key, value) => {
                 assertActive();
@@ -186,7 +188,7 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
             };
             let result;
             try {
-                result = unavailable ? request : await translate(request, path, unitCheckpoints ? acceptUnit : undefined);
+                result = unavailable ? request : await translate(request, path, unitCheckpoints ? acceptUnit : undefined, chunkMeta);
                 assertActive();
                 validateLanguageTranslation(request, result);
             } catch (error) {

@@ -17,6 +17,7 @@ import ContentAnalysis from './components/ContentAnalysis';
 import TranslationMemoryControls from './components/TranslationMemoryControls.jsx';
 import GameTextInspector from './components/GameTextInspector.jsx';
 import { ftbMemoryFormat } from './core/translation/memoryContext.js';
+import { getProviderRateProfile } from './core/translation/rateLimiter.js';
 import LogConsole from './components/LogConsole';
 import BatchProgress from './components/BatchProgress';
 import TranslationProgress from './components/TranslationProgress';
@@ -124,7 +125,7 @@ function App() {
     ai.apiKeysRef,
     ai.selectedModelRef,
     log,
-    { provider: ai.provider, url: ai.localUrl, model: ai.selectedModel, apiKey: ai.apiKeys.hymt2, questSource: fileHandler.questSource, questMemoryFormat: ftbMemoryFormat(fileHandler.langFileMap), getArchive: fileHandler.getArchive, memoryEnabled }
+    { provider: ai.provider, url: ai.localUrl, model: ai.selectedModel, apiKey: ai.apiKeys.hymt2, questSource: fileHandler.questSource, questMemoryFormat: ftbMemoryFormat(fileHandler.langFileMap), getArchive: fileHandler.getArchive, memoryEnabled, autoRateLimit: fileHandler.autoRateLimit, routableConnectionsRef: ai.routableConnectionsRef, smartRoutingEnabled: ai.smartRoutingEnabled }
   );
 
   const batch = useBatchProcessing(
@@ -136,7 +137,8 @@ function App() {
     fileHandler.basePacks,
     log,
     fileHandler.translationDelay, // Pass configurable delay for chunks
-    translation.engineKey
+    translation.engineKey,
+    fileHandler.hardcodedMode
   );
   const localReports = Object.values(translation.hyMT2Reports);
   const translateInspector = async (source, locale) => {
@@ -178,10 +180,12 @@ function App() {
   }));
   const activityStatus = batch.batchMode ? batch.batchStatus : translation.translationStatus;
   const latestNotice = ['error', 'warning'].includes(logs.at(-1)?.type) ? logs.at(-1) : null;
+  const activeBatchEntry = batch.batchMode ? batch.batchFiles.find(entry => entry.status === 'translating') : null;
+  const completedBatchCount = batch.batchMode ? batch.batchFiles.filter(entry => entry.status === 'done' || entry.status === 'warning').length : 0;
   diagnosticContextRef.current = {
     provider: ai.provider, model: ai.selectedModel, language: targetLang,
-    currentFile: fileHandler.currentPath, batch: batch.batchMode,
-    status: activityStatus, exportMode, progress: translation.chunkProgress,
+    currentFile: batch.batchMode ? (activeBatchEntry?.name || null) : fileHandler.currentPath, batch: batch.batchMode,
+    status: activityStatus, exportMode, progress: batch.batchMode ? { current: completedBatchCount, total: batch.batchFiles.length } : translation.chunkProgress,
     latency: ai.provider === 'hymt2' ? localReports.reduce((sum, report) => sum + report.elapsedMs, 0) : null,
     tokens: ai.provider === 'hymt2' ? localReports.reduce((sum, report) => sum + report.promptTokens + report.completionTokens, 0) : null,
     reports: { files: localReports.length, fallback: localReports.reduce((sum, report) => sum + report.fallback, 0) },
@@ -424,7 +428,7 @@ function App() {
     };
 
     log(`Iniciando traducción masiva de ${fileHandler.filesInJar.length} archivos internos...`, 'info');
-    log(`⏱️ Delay entre archivos: ${(fileHandler.translationDelay / 1000).toFixed(1)}s`, 'info');
+    log(`⏱️ Ritmo de peticiones: ${fileHandler.autoRateLimit ? getProviderRateProfile(ai.provider, ai.selectedModel).label : `${(fileHandler.translationDelay / 1000).toFixed(1)}s manual`}`, 'info');
 
     try {
       const z = fileHandler.isModpack ? null : await fileHandler.getArchive();
@@ -533,11 +537,7 @@ function App() {
               console.warn('Auto-save failed:', e);
             }
           }
-
-          // Apply delay between files (except for the last one)
-          if (i < fileHandler.filesInJar.length - 1) {
-            await new Promise(resolve => setTimeout(resolve, fileHandler.translationDelay));
-          }
+          // Pacing entre archivos gestionado por rateLimiter
 
         } catch (e) {
           if (!isActive()) break;
@@ -585,6 +585,7 @@ function App() {
           setSelectedModel={ai.setSelectedModel}
           onConnect={ai.handleConnect}
           connectionStatus={ai.connectionStatus}
+          connectedProviders={ai.connectedProviders}
           targetLang={targetLang}
           setTargetLang={setTargetLang}
           localUrl={ai.localUrl}
@@ -594,7 +595,7 @@ function App() {
         />
 
         <div className="workspace-toolbar glass-panel">
-          <div><strong>{batch.batchMode ? `${batch.batchFiles.length} archivos en lote` : fileHandler.files[0]?.name || 'Tu espacio de traducción'}</strong><span>{ai.selectedModel ? 'Proveedor listo' : 'Conectá un proveedor para traducir'} · {translation.isTranslating || activityStatus === 'running' ? 'Traduciendo' : activityStatus === 'paused' ? 'En pausa' : 'Listo'}</span></div>
+          <div><strong>{batch.batchMode ? `${batch.batchFiles.length} archivos en lote` : fileHandler.files[0]?.name || 'Tu espacio de traducción'}</strong><span>{ai.smartRoutingEnabled && ai.routableConnections.length >= 2 ? `Enrutamiento inteligente (${ai.routableConnections.length} APIs listas)` : ai.selectedModel ? 'Proveedor listo' : 'Conectá un proveedor para traducir'} · {translation.isTranslating || activityStatus === 'running' ? 'Traduciendo' : activityStatus === 'paused' ? 'En pausa' : 'Listo'}</span></div>
           <div className="workspace-actions">
             {(batch.batchMode || fileHandler.filesInJar.length > 0) && <><input ref={importRef} className="sr-only" type="file" accept=".jar,.zip,.mrpack,.json" multiple onChange={event => fileHandler.handleFile(event, batch.setBatchMode, batch.setBatchFiles)} /><button type="button" onClick={() => importRef.current?.click()}>Cambiar archivos</button></>}
             {(translation.translation || Object.keys(translation.translationsMap).length > 0) && <Button variant="secondary" onClick={handleDownload}>⬇️ Descargar Traducción ({Object.keys(translation.translationsMap).length || 1})</Button>}
@@ -624,7 +625,10 @@ function App() {
               <ExportOptions batchMode={batch.batchMode} standalone={fileHandler.isStandaloneJSON} modpack={fileHandler.isModpack} modernQuests={Boolean(fileHandler.langFileMap)} json5Quests={json5Quests} fileName={fileHandler.files[0]?.name} mode={exportMode} onChange={setExportMode} />
               {!batch.batchMode && !fileHandler.isStandaloneJSON && !fileHandler.isModpack && !fileHandler.files[0]?.name.endsWith('.jar') && fileHandler.files.length === 1 && <label>Versión de Minecraft del paquete individual<select aria-label="Versión de Minecraft del paquete individual" value={batch.minecraftVersion} onChange={event => { manualVersionSource.current = fileHandler.files[0]; batch.setMinecraftVersion(event.target.value); }}><option value="" disabled>Elegí la versión de destino</option>{Object.keys(RESOURCE_FORMATS).map(version => <option key={version} value={version}>{version}</option>)}</select></label>}
               {ASM_ENABLED && <label className="flex gap-2 items-center"><input id="hardcodedMode" type="checkbox" checked={fileHandler.hardcodedMode} onChange={event => fileHandler.setHardcodedMode(event.target.checked)} />Buscar textos dentro del código (experimental)</label>}
-              <label>Espera entre archivos: {(fileHandler.translationDelay / 1000).toFixed(1)} s<input aria-label="Espera entre archivos" type="range" min="500" max="5000" step="250" value={fileHandler.translationDelay} onChange={event => fileHandler.setTranslationDelay(Number(event.target.value))} /></label>
+              <label className="flex gap-2 items-center"><input aria-label="Cambio inteligente entre proveedores" type="checkbox" checked={ai.smartRoutingEnabled} onChange={event => ai.setSmartRoutingEnabled(event.target.checked)} />Cambio inteligente entre APIs ({ai.routableConnections.length >= 2 ? `${ai.routableConnections.length} activas` : 'conectá 2+ APIs'})</label>
+              {ai.routableConnections.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{ai.routableConnections.map(route => <button key={route.provider} type="button" onClick={() => ai.disconnectProvider(route.provider)} title={`Desconectar ${route.provider}`}>{route.provider}: {route.model} ×</button>)}</div>}
+              <label className="flex gap-2 items-center"><input aria-label="Ritmo automático según proveedor" type="checkbox" checked={fileHandler.autoRateLimit} onChange={event => fileHandler.setAutoRateLimit(event.target.checked)} />Ritmo automático ({getProviderRateProfile(ai.provider, ai.selectedModel).label})</label>
+              <label>Espera entre archivos: {fileHandler.autoRateLimit ? 'automática' : `${(fileHandler.translationDelay / 1000).toFixed(1)} s`}<input aria-label="Espera entre archivos" type="range" min="0" max="10000" step="250" value={fileHandler.translationDelay} onChange={event => { fileHandler.setAutoRateLimit(false); fileHandler.setTranslationDelay(Number(event.target.value)); }} /></label>
               {Object.keys(translation.translationsMap).length > 0 && <Button variant="danger" onClick={handleEmergencyDownload}>🚨 Emergencia ({Object.keys(translation.translationsMap).length})</Button>}
             </div></details>
           </div>

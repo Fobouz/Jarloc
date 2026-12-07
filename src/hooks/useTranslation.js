@@ -7,7 +7,9 @@ import { translateWithLocalLLM } from '../core/translators/localLLM';
 import { translateWithOpenAICompatible } from '../core/translators/openaiCompatible';
 import { splitJson } from '../utils/helpers';
 import { prepareTranslation, finalizeTranslation, translateChunks, createOperationGate } from '../core/translation/integrity';
-import { retryTranslation } from '../core/translation/retry.js';
+import { retryTranslation, isTemporaryProviderError } from '../core/translation/retry.js';
+import { createRateLimiter } from '../core/translation/rateLimiter.js';
+import { createModelRouter, getRouteCapabilities, routeKey } from '../core/translation/modelRouter.js';
 import { openDocumentProgress } from '../core/storage/documentProgress.js';
 import { guideMEPath, extractGuideMEStrings, applyGuideMETranslations } from '../core/processors/guideME.js';
 import { useTranslationTimer } from './useTranslationTimer.js';
@@ -48,8 +50,12 @@ export const useTranslation = (
     const translationStatusRef = useRef(translationStatus);
     const processingGateRef = useRef(null);
     const translationGateRef = useRef(null);
+    const rateLimiterRef = useRef(null);
+    const modelRouterRef = useRef(null);
     if (!processingGateRef.current) processingGateRef.current = createOperationGate();
     if (!translationGateRef.current) translationGateRef.current = createOperationGate();
+    if (!rateLimiterRef.current) rateLimiterRef.current = createRateLimiter();
+    if (!modelRouterRef.current) modelRouterRef.current = createModelRouter({ rateLimiter: rateLimiterRef.current });
     const contextRef = useRef({ files, targetLang });
     contextRef.current = { files, targetLang, currentPath, engineKey };
     const isCurrentContext = (sourceFiles, locale) =>
@@ -95,27 +101,166 @@ export const useTranslation = (
         });
     };
 
-    const translateWithRetry = async (model, chunkContent, lang, localUrl, retries = 3, isActive = () => true, status = () => 'running', signal = null) => {
-        return retryTranslation(async () => {
-            const currentProvider = providerRef.current;
-            const currentKeys = apiKeysRef.current;
-            const currentModel = selectedModelRef.current || model;
+    const invokeProvider = async ({ provider, model, localUrl, chunkContent, lang, signal, timeoutMs }) => {
+        const currentKeys = apiKeysRef.current;
+        if (provider === 'gemini') {
+            return await translateWithGemini(currentKeys.gemini, model, chunkContent, lang, { signal, timeoutMs });
+        }
+        if (provider === 'local') {
+            return await translateWithLocalLLM(localUrl, model, chunkContent, lang, { signal, timeoutMs });
+        }
+        if (['groq', 'deepseek', 'openrouter'].includes(provider)) {
+            return await translateWithOpenAICompatible(provider, currentKeys[provider], model, chunkContent, lang, { signal, timeoutMs });
+        }
+        throw new Error('Proveedor de traducción desconocido.');
+    };
 
-            if (currentProvider === 'gemini') {
-                return await translateWithGemini(currentKeys.gemini, currentModel, chunkContent, lang, { signal });
-            } else if (currentProvider === 'local') {
-                return await translateWithLocalLLM(localUrl, currentModel, chunkContent, lang, { signal });
-            } else if (['groq', 'deepseek', 'openrouter'].includes(currentProvider)) {
-                return await translateWithOpenAICompatible(currentProvider, currentKeys[currentProvider], currentModel, chunkContent, lang, { signal });
+    const acquireAndInvoke = async ({ route, chunkContent, lang, manualDelayMs, isActive, status, signal }) => {
+        const capabilities = getRouteCapabilities(route.provider, route.model);
+        await rateLimiterRef.current.acquire({
+            provider: route.provider,
+            model: route.model,
+            chunkText: chunkContent,
+            manualDelayMs,
+            isActive,
+            status,
+            signal,
+            onWait: ({ waitMs, reason, profile }) => {
+                const reasonText = reason === 'tpm'
+                    ? 'límite de tokens/min'
+                    : reason === 'rpm'
+                        ? 'límite de solicitudes/min'
+                        : reason === 'cooldown'
+                            ? 'enfriamiento tras 429'
+                            : reason === 'manual'
+                                ? 'espera manual'
+                                : 'cadencia del proveedor';
+                log(`⏳ Ritmo (${profile.label}): esperando ${(waitMs / 1000).toFixed(1)} s (${reasonText}).`, 'info');
             }
-            throw new Error('Proveedor de traducción desconocido.');
+        });
+
+        try {
+            const response = await invokeProvider({
+                provider: route.provider,
+                model: route.model,
+                localUrl: route.localUrl,
+                chunkContent,
+                lang,
+                signal,
+                timeoutMs: capabilities.timeoutMs
+            });
+            rateLimiterRef.current.onSuccess({ provider: route.provider, model: route.model });
+            modelRouterRef.current.recordSuccess(route);
+            return response;
+        } catch (error) {
+            if (Number(error?.status) === 429) {
+                rateLimiterRef.current.onRateLimit({
+                    provider: route.provider,
+                    model: route.model,
+                    retryAfterMs: error.retryAfterMs
+                });
+            }
+            modelRouterRef.current.recordFailure(route, error);
+            throw error;
+        }
+    };
+
+    const isCancellationError = (error, isActive, status, signal) =>
+        error?.name === 'AbortError' || signal?.aborted || !isActive() || status() === 'stopped';
+
+    const translateWithRetry = async (model, chunkContent, lang, localUrl, retries = 3, isActive = () => true, status = () => 'running', signal = null, manualDelayMs = null) => {
+        return retryTranslation(async () => {
+            const route = {
+                provider: providerRef.current,
+                model: selectedModelRef.current || model,
+                localUrl
+            };
+            return await acquireAndInvoke({ route, chunkContent, lang, manualDelayMs, isActive, status, signal });
         }, {
-            attempts: retries, isActive, status, signal,
+            attempts: retries, maxRetryAfterMs: 35000, overloadMinDelayMs: 6000, isActive, status, signal,
             onRetry: ({ attempt, retries, delay }) => log(`Proveedor temporalmente no disponible. Reintento ${attempt}/${retries} en ${delay / 1000} s.`, 'warning')
         });
     };
 
+    const translateWithSmartRouting = async ({ routes, chunkContent, keyCount, totalResourceKeys = 0, lang, preferredKeyRef, isActive, status, signal, manualDelayMs }) => {
+        return retryTranslation(async () => {
+            const triedKeys = new Set();
+            let lastError = null;
+            let anyRecoverable = false;
+
+            while (true) {
+                if (isCancellationError(null, isActive, status, signal)) {
+                    throw new Error('Traducción detenida por el usuario.');
+                }
+                const pick = modelRouterRef.current.selectRoute({
+                    routes,
+                    chunkText: chunkContent,
+                    keyCount,
+                    totalResourceKeys,
+                    preferredKey: preferredKeyRef.current,
+                    excludeKeys: triedKeys,
+                    manualDelayMs
+                });
+                if (!pick) break;
+
+                if (preferredKeyRef.current !== pick.key) {
+                    preferredKeyRef.current = pick.key;
+                    log(`🔀 Ruta inteligente: ${pick.route.provider} (${pick.route.model}) [${pick.workload}]`, 'info');
+                }
+
+                try {
+                    return await acquireAndInvoke({
+                        route: pick.route,
+                        chunkContent,
+                        lang,
+                        manualDelayMs,
+                        isActive,
+                        status,
+                        signal
+                    });
+                } catch (error) {
+                    if (isCancellationError(error, isActive, status, signal)) throw error;
+                    lastError = error;
+                    triedKeys.add(pick.key);
+                    const hasFallback = Boolean(modelRouterRef.current.selectRoute({
+                        routes,
+                        chunkText: chunkContent,
+                        keyCount,
+                        totalResourceKeys,
+                        excludeKeys: triedKeys,
+                        manualDelayMs
+                    }));
+                    if (isTemporaryProviderError(error) && (Number(error?.retryAfterMs) || 0) <= 35_000) {
+                        anyRecoverable = true;
+                    }
+                    if (hasFallback) {
+                        log(`🔄 ${pick.route.provider} (${pick.route.model}) falló (${error.message}). Rotando automáticamente a otro proveedor...`, 'warning');
+                        continue;
+                    }
+                    break;
+                }
+            }
+
+            if (lastError) {
+                if (!anyRecoverable && Number(lastError?.status) === 429) lastError.retryAfterMs = 86_400_000;
+                throw lastError;
+            }
+            throw new Error('Todos los proveedores conectados alcanzaron su límite o no están disponibles.');
+        }, {
+            attempts: 2,
+            maxRetryAfterMs: 35_000,
+            overloadMinDelayMs: 6000,
+            isActive,
+            status,
+            signal,
+            onRetry: ({ attempt, retries, delay }) => log(`Todos los proveedores ocupados temporalmente. Reintento ${attempt}/${retries} en ${delay / 1000} s.`, 'warning')
+        });
+    };
+
     const processSingleFileTranslation = async (content, model, lang, localUrl, isBatchMode = false, batchStatusRef = null, chunkDelay = 1000, resourceId = currentPath || 'archivo', sourceDescriptor = null, externalSignal = null) => {
+        const manualDelayMs = engineSettings.autoRateLimit === false
+            ? (Number.isFinite(chunkDelay) ? chunkDelay : 1500)
+            : null;
         const { texts: translatable, metadata } = partitionLanguageDocument(JSON.parse(content), sourceDescriptor?.path || resourceId);
         const isLatest = processingGateRef.current.start();
         const isActive = () => isLatest() && isCurrentContext(files, lang);
@@ -228,8 +373,26 @@ export const useTranslation = (
             }
             const { protectedSource, maps } = prepareTranslation(source);
             const protectedContent = JSON.stringify(protectedSource);
-            const isLargeFile = protectedContent.length > 15000;
-            const splitResult = isLargeFile ? splitJson(protectedSource, providerRef.current === 'local' ? 8 : 25) : null;
+            const keyCount = Array.isArray(protectedSource) ? protectedSource.length : Object.keys(protectedSource).length;
+            const totalResourceKeys = Number(sourceDescriptor?.workload?.totalKeys) || 0;
+            const smartRoutes = engineSettings.smartRoutingEnabled !== false
+                ? (engineSettings.routableConnectionsRef?.current || engineSettings.routableConnections || [])
+                : [];
+            const useSmartRouting = smartRoutes.length >= 2;
+            const activeRoutes = useSmartRouting
+                ? smartRoutes
+                : [{ provider: providerRef.current, model: selectedModelRef.current || model, localUrl }];
+            const preferredKeyRef = {
+                current: useSmartRouting
+                    ? (modelRouterRef.current.selectRoute({ routes: activeRoutes, chunkText: protectedContent, keyCount, totalResourceKeys, manualDelayMs })?.key || null)
+                    : routeKey(activeRoutes[0])
+            };
+            const initialCaps = useSmartRouting
+                ? (modelRouterRef.current.selectRoute({ routes: activeRoutes, chunkText: protectedContent, keyCount, totalResourceKeys, preferredKey: preferredKeyRef.current, manualDelayMs })?.capabilities || getRouteCapabilities(activeRoutes[0].provider, activeRoutes[0].model))
+                : getRouteCapabilities(activeRoutes[0].provider, activeRoutes[0].model);
+            const needsSplit = protectedContent.length > initialCaps.maxChunkChars || (initialCaps.maxChunkKeys < 25 && keyCount > initialCaps.maxChunkKeys);
+            const chunkSize = (useSmartRouting ? preferredKeyRef.current?.startsWith('local:') : providerRef.current === 'local') ? 8 : initialCaps.maxChunkKeys;
+            const splitResult = needsSplit ? splitJson(protectedSource, chunkSize) : null;
             const chunks = splitResult?.chunks?.length ? splitResult.chunks : [protectedSource];
             setChunkProgress({ current: 0, total: chunks.length > 1 ? chunks.length : 0 });
             const combined = await translateChunks({
@@ -244,10 +407,24 @@ export const useTranslation = (
                     }
                 },
                 translate: async chunk => {
+                    const chunkContent = JSON.stringify(chunk);
+                    const chunkKeys = Array.isArray(chunk) ? chunk.length : Object.keys(chunk).length;
+                    if (useSmartRouting) {
+                        return await translateWithSmartRouting({
+                            routes: activeRoutes,
+                            chunkContent,
+                            keyCount: chunkKeys,
+                            totalResourceKeys,
+                            lang,
+                            preferredKeyRef,
+                            isActive,
+                            status,
+                            signal: controller.signal,
+                            manualDelayMs
+                        });
+                    }
                     const currentModel = selectedModelRef.current || model;
-                    const result = await translateWithRetry(currentModel, JSON.stringify(chunk), lang, localUrl, 3, isActive, status, controller.signal);
-                    if (chunks.length > 1) await delay(chunkDelay, controller.signal);
-                    return result;
+                    return await translateWithRetry(currentModel, chunkContent, lang, localUrl, 3, isActive, status, controller.signal, manualDelayMs);
                 }
             });
             if (!isActive() || controller.signal.aborted) throw new Error('Traducción detenida por el usuario.');

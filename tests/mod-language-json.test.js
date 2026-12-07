@@ -102,3 +102,17 @@ test('partition preserves generic arrays, nested documents, and unregistered com
         metadata: {}
     });
 });
+
+test('mod lang JSON tolerates non-string metadata values and BOM while keeping duplicate rejection strict', async () => {
+    const path = 'assets/accessories/lang/en_us.json';
+    const text = '\uFEFF{"_meta":{"version":1},"_tags":["a","b"],"_count":42,"_flag":false,"_empty":null,"item.accessories.ring":"Ring of Strength"}';
+    const repairs = [];
+    const parsed = await parseModLanguageJSON(text, path, repair => repairs.push(repair));
+    assert.deepEqual(parsed, { 'item.accessories.ring': 'Ring of Strength' });
+    assert.equal(repairs.length, 1);
+    assert.equal(repairs[0].kind, 'non-string-values');
+    assert.deepEqual(repairs[0].keys, ['_meta', '_tags', '_count', '_flag', '_empty']);
+
+    await assert.rejects(parseModLanguageJSON('{"_num":1,"_obj":{}}', path), /valores de texto/);
+    await assert.rejects(parseModLanguageJSON('{"a":2,"a":"last"}', path), /duplicadas/);
+});
