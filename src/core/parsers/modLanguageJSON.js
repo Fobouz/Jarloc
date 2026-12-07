@@ -1,6 +1,6 @@
 import knownMetadata from './knownLanguageMetadata.json' with { type: 'json' };
 
-const COMMENT_KEY_RE = /^_+comment\d*_*$/i;
+const COMMENT_KEY_RE = /^(?:_+|#+)comment\d*_*$/i;
 const MOD_LANG_JSON_PATH_RE = /(?:^|:)assets\/[^/]+\/lang\/[^/]+\.json$/i;
 
 export function partitionLanguageDocument(source, resourcePath) {

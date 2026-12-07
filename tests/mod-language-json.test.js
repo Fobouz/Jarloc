@@ -116,3 +116,17 @@ test('mod lang JSON tolerates non-string metadata values and BOM while keeping d
     await assert.rejects(parseModLanguageJSON('{"_num":1,"_obj":{}}', path), /valores de texto/);
     await assert.rejects(parseModLanguageJSON('{"a":2,"a":"last"}', path), /duplicadas/);
 });
+
+test('mod lang JSON resolves duplicated #comment keys as metadata and keeps them out of texts', async () => {
+    const path = 'assets/accessories/lang/en_us.json';
+    const text = '{"#comment":"Section 1","item.accessories.belt":"Belt","#comment":"Section 2"}';
+    const repairs = [];
+    const parsed = await parseModLanguageJSON(text, path, repair => repairs.push(repair));
+    assert.deepEqual(parsed, { '#comment': 'Section 2', 'item.accessories.belt': 'Belt' });
+    assert.equal(repairs.length, 1);
+    assert.equal(repairs[0].kind, 'metadata');
+    assert.deepEqual(partitionLanguageDocument(parsed, path), {
+        texts: { 'item.accessories.belt': 'Belt' },
+        metadata: { '#comment': 'Section 2' }
+    });
+});

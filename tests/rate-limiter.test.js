@@ -10,6 +10,7 @@ test('getProviderRateProfile covers free-tier and local providers with safe head
         { rpm: 18, min: 3400 }
     );
     assert.equal(getProviderRateProfile('groq', 'qwen/qwen3.8-27b').tpm, 6000);
+    assert.equal(getProviderRateProfile('groq', 'openai/gpt-oss-120b').tpm, 7200);
     assert.equal(getProviderRateProfile('groq', 'llama-3.3-70b-versatile').tpm, 10500);
     assert.equal(getProviderRateProfile('gemini', 'gemini-2.5-flash-lite').rpm, 14);
     assert.equal(getProviderRateProfile('gemini', 'gemini-2.5-flash').rpm, 10);

@@ -6,7 +6,8 @@ import { translateWithGemini } from '../core/translators/gemini';
 import { translateWithLocalLLM } from '../core/translators/localLLM';
 import { translateWithOpenAICompatible } from '../core/translators/openaiCompatible';
 import { splitJson } from '../utils/helpers';
-import { prepareTranslation, finalizeTranslation, translateChunks, createOperationGate } from '../core/translation/integrity';
+import { prepareTranslation, finalizeTranslation, translateChunks, createOperationGate, validateTranslationShape } from '../core/translation/integrity';
+import { validateVariables, validateLineBreaks } from '../utils/tokenizer.js';
 import { retryTranslation, isTemporaryProviderError } from '../core/translation/retry.js';
 import { createRateLimiter } from '../core/translation/rateLimiter.js';
 import { createModelRouter, expandSmartRoutes, getRouteCapabilities, routeKey } from '../core/translation/modelRouter.js';
@@ -16,6 +17,25 @@ import { useTranslationTimer } from './useTranslationTimer.js';
 import { openTranslationMemory } from '../core/storage/translationMemory.js';
 import { partitionMemoryDocument, documentTextEntries } from '../core/translation/memoryDocument.js';
 import { memoryContext } from '../core/translation/memoryContext.js';
+
+function validateChunkIntegrity(sourceNode, translatedNode) {
+    validateTranslationShape(sourceNode, translatedNode);
+    const walk = (src, dst) => {
+        if (typeof src === 'string') {
+            validateVariables(src, dst);
+            validateLineBreaks(src, dst);
+            return;
+        }
+        if (Array.isArray(src)) {
+            for (let i = 0; i < src.length; i++) walk(src[i], dst[i]);
+            return;
+        }
+        if (src && typeof src === 'object') {
+            for (const key of Object.keys(src)) walk(src[key], dst[key]);
+        }
+    };
+    walk(sourceNode, translatedNode);
+}
 
 export const useTranslation = (
     files,
@@ -52,6 +72,7 @@ export const useTranslation = (
     const translationGateRef = useRef(null);
     const rateLimiterRef = useRef(null);
     const modelRouterRef = useRef(null);
+    const stickyRouteRef = useRef({ scope: null, key: null });
     if (!processingGateRef.current) processingGateRef.current = createOperationGate();
     if (!translationGateRef.current) translationGateRef.current = createOperationGate();
     if (!rateLimiterRef.current) rateLimiterRef.current = createRateLimiter();
@@ -72,6 +93,7 @@ export const useTranslation = (
         translationStatusRef.current = 'idle';
         setTranslationStatus('idle');
         setChunkProgress({ current: 0, total: 0 });
+        stickyRouteRef.current = { scope: null, key: null };
         timer.resetTimer();
         return () => activeControllerRef.current?.abort();
     // The clock belongs to this source/language/provider operation.
@@ -182,7 +204,47 @@ export const useTranslation = (
         });
     };
 
-    const translateWithSmartRouting = async ({ routes, chunkContent, keyCount, totalResourceKeys = 0, lang, preferredKeyRef, isActive, status, signal, manualDelayMs }) => {
+    const invokeRouteWithSubSplit = async ({ pick, chunkObj, chunkContent, keyCount, lang, manualDelayMs, isActive, status, signal }) => {
+        const canSubSplit = chunkObj && typeof chunkObj === 'object' && !Array.isArray(chunkObj) && keyCount > 1;
+        const needsSubSplit = canSubSplit && (keyCount > pick.capabilities.maxChunkKeys || chunkContent.length > pick.capabilities.maxChunkChars);
+        if (!needsSubSplit) {
+            return await acquireAndInvoke({
+                route: pick.route,
+                chunkContent,
+                lang,
+                manualDelayMs,
+                isActive,
+                status,
+                signal
+            });
+        }
+        const charBasedKeys = chunkContent.length > pick.capabilities.maxChunkChars
+            ? Math.max(1, Math.floor(keyCount * (pick.capabilities.maxChunkChars * 0.85) / chunkContent.length))
+            : keyCount;
+        const maxKeys = Math.max(1, Math.min(pick.capabilities.maxChunkKeys || 12, charBasedKeys));
+        const { chunks: subChunks } = splitJson(chunkObj, maxKeys);
+        const parts = subChunks?.length ? subChunks : [chunkObj];
+        const merged = {};
+        for (const part of parts) {
+            if (isCancellationError(null, isActive, status, signal)) {
+                throw new Error('Traducción detenida por el usuario.');
+            }
+            const subContent = JSON.stringify(part);
+            const subResult = await acquireAndInvoke({
+                route: pick.route,
+                chunkContent: subContent,
+                lang,
+                manualDelayMs,
+                isActive,
+                status,
+                signal
+            });
+            Object.assign(merged, subResult);
+        }
+        return merged;
+    };
+
+    const translateWithSmartRouting = async ({ routes, chunkObj, chunkContent, keyCount, totalResourceKeys = 0, stickyScope = null, lang, preferredKeyRef, isActive, status, signal, manualDelayMs }) => {
         return retryTranslation(async () => {
             const triedKeys = new Set();
             let lastError = null;
@@ -209,15 +271,27 @@ export const useTranslation = (
                 }
 
                 try {
-                    return await acquireAndInvoke({
-                        route: pick.route,
+                    const response = await invokeRouteWithSubSplit({
+                        pick,
+                        chunkObj,
                         chunkContent,
+                        keyCount,
                         lang,
                         manualDelayMs,
                         isActive,
                         status,
                         signal
                     });
+                    if (chunkObj !== undefined) {
+                        try {
+                            validateChunkIntegrity(chunkObj, response);
+                        } catch (validationError) {
+                            modelRouterRef.current.recordFailure(pick.route, validationError);
+                            throw validationError;
+                        }
+                    }
+                    if (stickyScope) stickyRouteRef.current = { scope: stickyScope, key: pick.key };
+                    return response;
                 } catch (error) {
                     if (isCancellationError(error, isActive, status, signal)) throw error;
                     lastError = error;
@@ -375,6 +449,10 @@ export const useTranslation = (
             const protectedContent = JSON.stringify(protectedSource);
             const keyCount = Array.isArray(protectedSource) ? protectedSource.length : Object.keys(protectedSource).length;
             const totalResourceKeys = Number(sourceDescriptor?.workload?.totalKeys) || 0;
+            const stickyScope = sourceDescriptor?.memoryResource
+                ? `${resourceId.split(':')[0]}:${sourceDescriptor.memoryResource}`
+                : resourceId;
+            const stickyPreferred = stickyRouteRef.current.scope === stickyScope ? stickyRouteRef.current.key : null;
             const rawConnections = engineSettings.smartRoutingEnabled !== false
                 ? (engineSettings.routableConnectionsRef?.current || engineSettings.routableConnections || [])
                 : [];
@@ -385,7 +463,7 @@ export const useTranslation = (
                 : [{ provider: providerRef.current, model: selectedModelRef.current || model, localUrl }];
             const preferredKeyRef = {
                 current: useSmartRouting
-                    ? (modelRouterRef.current.selectRoute({ routes: activeRoutes, chunkText: protectedContent, keyCount, totalResourceKeys, manualDelayMs })?.key || null)
+                    ? (modelRouterRef.current.selectRoute({ routes: activeRoutes, chunkText: protectedContent, keyCount, totalResourceKeys, preferredKey: stickyPreferred, manualDelayMs })?.key || null)
                     : routeKey(activeRoutes[0])
             };
             const initialCaps = useSmartRouting
@@ -413,9 +491,11 @@ export const useTranslation = (
                     if (useSmartRouting) {
                         return await translateWithSmartRouting({
                             routes: activeRoutes,
+                            chunkObj: chunk,
                             chunkContent,
                             keyCount: chunkKeys,
                             totalResourceKeys,
+                            stickyScope,
                             lang,
                             preferredKeyRef,
                             isActive,

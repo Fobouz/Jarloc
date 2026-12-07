@@ -24,3 +24,10 @@ export function parseRetryAfterFromMessage(message = '') {
 export function isDailyQuotaError(message = '') {
     return /\b(per[- ]day|daily|requests per day|tokens per day|rpd|tpd|day limit|quota exceeded for the day)\b/i.test(String(message));
 }
+
+/**
+ * Detect account-wide daily quota limits that apply across every model of the provider.
+ */
+export function isAccountWideDailyQuotaError(message = '') {
+    return /\bfree-models-per-day\b/i.test(String(message || ''));
+}

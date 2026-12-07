@@ -33,6 +33,16 @@ export function getProviderRateProfile(provider, model = '') {
                 label: 'Groq gratis (~28 req/min · 10.5k tok/min)'
             };
         }
+        if (/120b/.test(normalizedModel)) {
+            return {
+                rpm: 28,
+                tpm: 7200,
+                burst: 2,
+                burstSpacingMs: 1200,
+                minIntervalMs: 2200,
+                label: 'Groq gratis (~28 req/min · 7.2k tok/min)'
+            };
+        }
         return {
             rpm: 28,
             tpm: 6000,

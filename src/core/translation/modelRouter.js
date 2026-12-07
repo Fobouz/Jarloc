@@ -1,4 +1,4 @@
-import { isDailyQuotaError } from '../translators/providerErrors.js';
+import { isAccountWideDailyQuotaError, isDailyQuotaError } from '../translators/providerErrors.js';
 
 export const SMART_ROUTABLE_PROVIDERS = new Set(['gemini', 'groq', 'openrouter', 'deepseek', 'local']);
 
@@ -48,10 +48,11 @@ export function rankTranslationModel(provider, model = '') {
 
     if (provider === 'groq') {
         if (/llama-3\.3-70b/.test(id)) return 10;
-        if (/\bqwen/.test(id)) return 12;
-        if (/gpt-oss-120b/.test(id)) return 14;
-        if (/llama-3\.1-8b-instant|llama-4/.test(id)) return 16;
-        if (/gpt-oss-20b/.test(id)) return 18;
+        if (/gpt-oss-120b/.test(id)) return 12;
+        if (/llama-3\.1-8b-instant|llama-4/.test(id)) return 14;
+        if (/gpt-oss-20b/.test(id)) return 16;
+        if (/qwen3\.8-27b/.test(id)) return 24;
+        if (/\bqwen/.test(id)) return 18;
         return 30;
     }
 
@@ -90,10 +91,18 @@ export function pickBestDefaultModel(provider, models = []) {
     return isJsonTranslationModel(provider, sorted[0]) ? sorted[0] : models[0];
 }
 
+function modelBaseFamily(model = '') {
+    return String(model || '')
+        .toLowerCase()
+        .replace(/(?:-\d{2}-\d{4}|-\d{3})$/, '')
+        .replace(/-(?:preview|exp|latest)$/, '')
+        .replace(/(?:-\d{2}-\d{4}|-\d{3})$/, '');
+}
+
 /**
- * Expand connected provider entries into primary + compatible backup model routes.
+ * Expand connected provider entries into primary + diverse compatible backup model routes.
  */
-export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 4 } = {}) {
+export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 6 } = {}) {
     const routes = [];
     const seen = new Set();
     for (const entry of connections) {
@@ -110,13 +119,29 @@ export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 4 }
             seen.add(primaryKey);
             routes.push(primary);
         }
+        const maxBackups = Math.max(0, maxModelsPerProvider - 1);
+        const seenFamilies = new Set([modelBaseFamily(entry.model)]);
+        let geminiLiteCount = entry.provider === 'gemini' && /flash-lite/i.test(entry.model) ? 1 : 0;
         const backups = sortModelsForProvider(
             entry.provider,
             (entry.models || []).filter(model => model !== entry.model && isJsonTranslationModel(entry.provider, model))
         );
-        let added = 0;
+        const candidates = [];
+        const overflow = [];
         for (const model of backups) {
-            if (added >= Math.max(0, maxModelsPerProvider - 1)) break;
+            const family = modelBaseFamily(model);
+            if (seenFamilies.has(family)) continue;
+            seenFamilies.add(family);
+            if (entry.provider === 'gemini' && /flash-lite/i.test(model) && geminiLiteCount >= 2) {
+                overflow.push(model);
+                continue;
+            }
+            if (entry.provider === 'gemini' && /flash-lite/i.test(model)) geminiLiteCount++;
+            candidates.push(model);
+        }
+        let added = 0;
+        for (const model of [...candidates, ...overflow]) {
+            if (added >= maxBackups) break;
             const backup = {
                 provider: entry.provider,
                 model,
@@ -141,6 +166,15 @@ export function getRouteCapabilities(provider, model = '') {
     const normalizedModel = String(model || '').toLowerCase();
 
     if (provider === 'groq') {
+        if (/qwen3\.8-27b/.test(normalizedModel)) {
+            return {
+                tier: 'fast-small',
+                maxChunkKeys: 6,
+                maxChunkChars: 1500,
+                timeoutMs: 60_000,
+                priorityForSize: { small: 1, medium: 2, large: 3 }
+            };
+        }
         if (/70b/.test(normalizedModel)) {
             return {
                 tier: 'fast-small',
@@ -241,6 +275,7 @@ export function routeKey(route) {
  */
 export function createModelRouter({ rateLimiter = null, now = () => Date.now() } = {}) {
     const states = new Map();
+    const exhaustedProviders = new Map();
 
     const getState = route => {
         const key = routeKey(route);
@@ -283,6 +318,14 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
 
         for (const route of routes) {
             if (!route || !SMART_ROUTABLE_PROVIDERS.has(route.provider) || !route.model) continue;
+            const providerExhaustion = exhaustedProviders.get(route.provider);
+            if (providerExhaustion) {
+                if (route?.connectedAt && route.connectedAt !== providerExhaustion.connectedAt) {
+                    exhaustedProviders.delete(route.provider);
+                } else {
+                    continue;
+                }
+            }
             const key = routeKey(route);
             if (excludeKeys.has(key)) continue;
             const state = getState(route);
@@ -346,6 +389,12 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
         ) {
             state.exhausted = true;
             state.exhaustedReason = error?.message || 'Cuota agotada o modelo/clave incompatible';
+            if (status === 401 || status === 403 || isAccountWideDailyQuotaError(error?.message)) {
+                exhaustedProviders.set(route.provider, {
+                    connectedAt: route?.connectedAt || 0,
+                    reason: state.exhaustedReason
+                });
+            }
             return { action: 'exhausted', reason: state.exhaustedReason };
         }
 
@@ -364,7 +413,13 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
 
         if (status === 503 || status === 502 || status === 504) {
             state.consecutiveErrors += 1;
-            const cooldownMs = state.consecutiveErrors >= 2 ? 45_000 : 20_000;
+            const cooldownMs = state.consecutiveErrors === 1
+                ? 20_000
+                : state.consecutiveErrors === 2
+                    ? 45_000
+                    : state.consecutiveErrors === 3
+                        ? 120_000
+                        : 300_000;
             state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
             return { action: 'cooldown', cooldownMs };
         }
@@ -376,6 +431,7 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
     };
 
     const clearRouteState = provider => {
+        exhaustedProviders.delete(provider);
         for (const key of [...states.keys()]) {
             if (key.startsWith(`${provider}:`)) states.delete(key);
         }
@@ -396,7 +452,10 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
         });
     };
 
-    const reset = () => states.clear();
+    const reset = () => {
+        states.clear();
+        exhaustedProviders.clear();
+    };
 
     return { selectRoute, recordSuccess, recordFailure, clearRouteState, getSnapshot, reset };
 }

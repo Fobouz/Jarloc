@@ -168,3 +168,52 @@ test('pickBestDefaultModel skips incompatible models and expandSmartRoutes enabl
     assert.equal(nextLarge.route.provider, 'gemini');
     assert.equal(nextLarge.route.model, 'gemini-2.5-flash');
 });
+
+test('expandSmartRoutes diversifies Gemini families, skips duplicate previews, exhausts provider on account-wide quota, and escalates 503 cooldown', () => {
+    const geminiPool = [
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-3.1-flash-lite-preview',
+        'gemini-2.5-flash-lite',
+        'gemini-3.8-flash',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash'
+    ];
+    const openrouterPool = ['openrouter/free', 'google/gemma-4-31b-it:free'];
+    const routes = expandSmartRoutes([
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', models: geminiPool, connectedAt: 1 },
+        { provider: 'openrouter', model: 'openrouter/free', models: openrouterPool, connectedAt: 1 }
+    ]);
+    const geminiSelected = routes.filter(r => r.provider === 'gemini').map(r => r.model);
+    assert.equal(geminiSelected.includes('gemini-3.1-flash-lite-preview'), false);
+    assert.ok(geminiSelected.includes('gemini-3.8-flash'));
+    assert.ok(geminiSelected.includes('gemini-2.5-flash'));
+
+    let clock = 100_000;
+    const router = createModelRouter({ now: () => clock });
+    const first503 = router.recordFailure(routes[0], Object.assign(new Error('503'), { status: 503 }));
+    const second503 = router.recordFailure(routes[0], Object.assign(new Error('503'), { status: 503 }));
+    const third503 = router.recordFailure(routes[0], Object.assign(new Error('503'), { status: 503 }));
+    const fourth503 = router.recordFailure(routes[0], Object.assign(new Error('503'), { status: 503 }));
+    assert.deepEqual(
+        [first503.cooldownMs, second503.cooldownMs, third503.cooldownMs, fourth503.cooldownMs],
+        [20_000, 45_000, 120_000, 300_000]
+    );
+
+    // Account-wide free-models-per-day on one OpenRouter model exhausts all OpenRouter models until reconnected.
+    const orPrimary = routes.find(r => r.provider === 'openrouter' && r.model === 'openrouter/free');
+    router.recordFailure(orPrimary, Object.assign(new Error('Rate limit exceeded: free-models-per-day'), { status: 429 }));
+    const orOnly = routes.filter(r => r.provider === 'openrouter');
+    assert.equal(router.selectRoute({ routes: orOnly, chunkText: '{"a":"b"}', keyCount: 1 }), null);
+
+    // Reconnecting OpenRouter with a newer connectedAt restores it.
+    const reconnectedOr = expandSmartRoutes([{ provider: 'openrouter', model: 'openrouter/free', models: openrouterPool, connectedAt: 2 }]);
+    assert.equal(router.selectRoute({ routes: reconnectedOr, chunkText: '{"a":"b"}', keyCount: 1 }).route.provider, 'openrouter');
+});
+
+test('Groq qwen3.8-27b uses bounded 1000-OTPM chunk capabilities and ranks behind higher-TPM models', () => {
+    const caps = getRouteCapabilities('groq', 'qwen/qwen3.8-27b');
+    assert.equal(caps.maxChunkKeys, 6);
+    assert.equal(caps.maxChunkChars, 1500);
+    assert.equal(pickBestDefaultModel('groq', ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']), 'openai/gpt-oss-120b');
+});

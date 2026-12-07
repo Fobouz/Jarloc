@@ -263,7 +263,8 @@ export const useBatchProcessing = (
                                     const result = await translateModLanguages(loadedZip, targetLang, async (content, path, acceptUnit, chunkMeta) => {
                                         translationRequested = true;
                                         if (chunkMeta && chunkMeta.totalChunks > 1) {
-                                            log(`[Batch] ${newBatchFiles[i].name}: bloque ${chunkMeta.chunkIndex + 1}/${chunkMeta.totalChunks} (${chunkMeta.totalKeys} claves pendientes)...`, 'info');
+                                            const remainingKeys = Math.max(0, chunkMeta.totalKeys - chunkMeta.chunkIndex * 25);
+                                            log(`[Batch] ${newBatchFiles[i].name}: bloque ${chunkMeta.chunkIndex + 1}/${chunkMeta.totalChunks} (${remainingKeys}/${chunkMeta.totalKeys} claves restantes)...`, 'info');
                                         }
                                         return processSingleFileTranslation(JSON.stringify(content), selectedModelRef.current || selectedModel, targetLang, localUrl, true, operationStatusRef, translationDelay, newBatchFiles[i].name + ':' + path, {
                                             memoryResource: path,
