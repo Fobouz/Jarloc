@@ -597,7 +597,7 @@ export const useBatchProcessing = (
                         assertActive: () => { if (!isActive()) throw new Error('Reexportación cancelada.'); },
                         unitCheckpoints: true,
                         continueOnTranslationError: true,
-                        onSourceRepair: repair => log(`[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
+                        onSourceRepair: repair => log(repair.kind === 'non-string-values' ? `[Fuente] ${repair.path}: ${repair.reason}` : `[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
                         onIgnoredExisting: item => log(`[Idioma incluido] ${item.path}: ${item.key} necesita nueva traducción por variables o formato distintos.`, 'warning')
                     }
                 );

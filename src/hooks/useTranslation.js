@@ -37,6 +37,32 @@ function validateChunkIntegrity(sourceNode, translatedNode) {
     walk(sourceNode, translatedNode);
 }
 
+function salvageChunkIntegrity(sourceObj, translatedObj) {
+    validateTranslationShape(sourceObj, translatedObj);
+    if (!sourceObj || typeof sourceObj !== 'object' || Array.isArray(sourceObj)) {
+        return { merged: translatedObj, salvagedKeys: [] };
+    }
+    const merged = {};
+    const salvagedKeys = [];
+    for (const key of Object.keys(sourceObj)) {
+        const src = sourceObj[key];
+        const dst = translatedObj[key];
+        if (typeof src === 'string') {
+            try {
+                validateVariables(src, dst);
+                validateLineBreaks(src, dst);
+                merged[key] = dst;
+            } catch {
+                merged[key] = src;
+                salvagedKeys.push(key);
+            }
+        } else {
+            merged[key] = dst;
+        }
+    }
+    return { merged, salvagedKeys };
+}
+
 export const useTranslation = (
     files,
     currentPath,
@@ -249,6 +275,7 @@ export const useTranslation = (
             const triedKeys = new Set();
             let lastError = null;
             let anyRecoverable = false;
+            let integrityFailures = 0;
 
             while (true) {
                 if (isCancellationError(null, isActive, status, signal)) {
@@ -286,6 +313,30 @@ export const useTranslation = (
                         try {
                             validateChunkIntegrity(chunkObj, response);
                         } catch (validationError) {
+                            const nextExclude = new Set(triedKeys);
+                            nextExclude.add(pick.key);
+                            const hasAnotherRoute = Boolean(modelRouterRef.current.selectRoute({
+                                routes,
+                                chunkText: chunkContent,
+                                keyCount,
+                                totalResourceKeys,
+                                excludeKeys: nextExclude,
+                                manualDelayMs
+                            }));
+                            if (integrityFailures === 0 && hasAnotherRoute) {
+                                integrityFailures++;
+                                modelRouterRef.current.recordFailure(pick.route, validationError);
+                                throw validationError;
+                            }
+                            if (chunkObj && typeof chunkObj === 'object' && !Array.isArray(chunkObj)) {
+                                const { merged, salvagedKeys } = salvageChunkIntegrity(chunkObj, response);
+                                const totalKeysInChunk = Object.keys(chunkObj).length;
+                                if (salvagedKeys.length > 0 && (salvagedKeys.length < totalKeysInChunk || !hasAnotherRoute)) {
+                                    log(`⚠️ ${pick.route.provider} (${pick.route.model}): se conservó el original en ${salvagedKeys.length} clave(s) por formato/saltos de línea (${salvagedKeys.slice(0, 3).join(', ')}) para continuar el lote.`, 'warning');
+                                    if (stickyScope) stickyRouteRef.current = { scope: stickyScope, key: pick.key };
+                                    return merged;
+                                }
+                            }
                             modelRouterRef.current.recordFailure(pick.route, validationError);
                             throw validationError;
                         }

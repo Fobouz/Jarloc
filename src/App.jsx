@@ -181,7 +181,7 @@ function App() {
   const activityStatus = batch.batchMode ? batch.batchStatus : translation.translationStatus;
   const latestNotice = ['error', 'warning'].includes(logs.at(-1)?.type) ? logs.at(-1) : null;
   const activeBatchEntry = batch.batchMode ? batch.batchFiles.find(entry => entry.status === 'translating') : null;
-  const completedBatchCount = batch.batchMode ? batch.batchFiles.filter(entry => entry.status === 'done' || entry.status === 'warning').length : 0;
+  const completedBatchCount = batch.batchMode ? batch.batchFiles.filter(entry => entry.status === 'done' || (entry.status === 'warning' && !entry.retryable)).length : 0;
   diagnosticContextRef.current = {
     provider: ai.provider, model: ai.selectedModel, language: targetLang,
     currentFile: batch.batchMode ? (activeBatchEntry?.name || null) : fileHandler.currentPath, batch: batch.batchMode,

@@ -102,7 +102,7 @@ function modelBaseFamily(model = '') {
 /**
  * Expand connected provider entries into primary + diverse compatible backup model routes.
  */
-export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 6 } = {}) {
+export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 9 } = {}) {
     const routes = [];
     const seen = new Set();
     for (const entry of connections) {
@@ -270,6 +270,11 @@ export function routeKey(route) {
     return `${route?.provider || 'unknown'}:${route?.model || ''}`;
 }
 
+function isTransientJson400(error) {
+    return Number(error?.status) === 400 &&
+        /failed to (?:generate|validate) json|json_validate_failed/i.test(String(error?.message || ''));
+}
+
 /**
  * Create a health- and quota-aware router across multiple connected providers.
  */
@@ -381,7 +386,7 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
 
         if (
             isDailyQuotaError(error?.message) ||
-            status === 400 ||
+            (status === 400 && !isTransientJson400(error)) ||
             status === 401 ||
             status === 403 ||
             status === 404 ||

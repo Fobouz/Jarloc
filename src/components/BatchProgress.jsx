@@ -5,7 +5,7 @@ import Button from './ui/Button';
 const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate, onPause, onResume, onStop, onClear, onExportProgress, onImportProgress, onReexportCached, reuseExisting = false, onReuseExisting, minecraftVersion = '1.20.1', onMinecraftVersion }) => {
     // Safety check: ensure files is always an array
     const batchFiles = files || [];
-    const completedCount = batchFiles.filter(f => f.status === 'done' || f.status === 'warning').length;
+    const completedCount = batchFiles.filter(f => f.status === 'done' || (f.status === 'warning' && !f.retryable)).length;
     const totalCount = batchFiles.length;
     const isAllDone = completedCount === totalCount && totalCount > 0;
     const hasPending = batchFiles.some(f => f.status === 'pending' || f.status === 'error');

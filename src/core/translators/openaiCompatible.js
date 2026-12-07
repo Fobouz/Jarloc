@@ -67,7 +67,7 @@ export const translateWithOpenAICompatible = async (providerKey, apiKey, model, 
       CRITICAL RULES: 
       1. Output MUST be valid, parseable JSON. No markdown formatting.
       2. DO NOT translate keys.
-      3. Preserve all formatting codes (§, %, <br>) and placeholders like [[VAR_N]].
+      3. Preserve all formatting codes (§, %, <br>), placeholders like [[VAR_N]], and the exact number and positions of line breaks (\n) in every value.
       4. The input is a list of Minecraft language keys. Use the key name as context (e.g. 'item.chest' means a box, 'armor.chest' means a breastplate).
       
       INPUT JSON:

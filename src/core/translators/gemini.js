@@ -121,7 +121,7 @@ export const translateWithGemini = async (apiKey, model, text, targetLang, { tim
       CRITICAL RULES: 
       1. Output MUST be valid, parseable JSON. No markdown formatting.
       2. DO NOT translate keys.
-      3. Preserve all formatting codes (§, %, <br>) and placeholders like [[VAR_N]] or %s, %d.
+      3. Preserve all formatting codes (§, %, <br>), placeholders like [[VAR_N]] or %s, %d, and the exact number and positions of line breaks (\n) in every string.
       4. INTELLIGENT FILTERING:
          - If a value looks like a file path, class name (com.example.Mod), internal ID (item_name), or code snippet, DO NOT TRANSLATE IT. Return it exactly as is.
          - Only translate text that looks like user-facing UI, messages, or item/block names.

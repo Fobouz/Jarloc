@@ -217,3 +217,36 @@ test('Groq qwen3.8-27b uses bounded 1000-OTPM chunk capabilities and ranks behin
     assert.equal(caps.maxChunkChars, 1500);
     assert.equal(pickBestDefaultModel('groq', ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']), 'openai/gpt-oss-120b');
 });
+
+test('transient Groq 400 JSON generation errors cooldown without exhausting the model, and expandSmartRoutes covers 2.5/2.0 Flash', () => {
+    const router = createModelRouter();
+    const groq120b = { provider: 'groq', model: 'openai/gpt-oss-120b', connectedAt: 1 };
+    const groq20b = { provider: 'groq', model: 'openai/gpt-oss-20b', connectedAt: 1 };
+
+    const r1 = router.recordFailure(groq120b, Object.assign(new Error('Error 400: Failed to generate JSON.'), { status: 400 }));
+    const r2 = router.recordFailure(groq20b, Object.assign(new Error('Error 400: Failed to validate JSON.'), { status: 400 }));
+    assert.equal(r1.action, 'cooldown');
+    assert.equal(r2.action, 'cooldown');
+
+    const incompatible = router.recordFailure(
+        { provider: 'gemini', model: 'antigravity-preview-05-2026', connectedAt: 1 },
+        Object.assign(new Error('Error 400: JSON mode is not enabled'), { status: 400 })
+    );
+    assert.equal(incompatible.action, 'exhausted');
+
+    const fullGeminiPool = [
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-3.8-flash',
+        'gemini-3.7-flash',
+        'gemini-3.6-flash',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-2.5-pro'
+    ];
+    const expanded = expandSmartRoutes([{ provider: 'gemini', model: 'gemini-3.5-flash-lite', models: fullGeminiPool, connectedAt: 1 }]);
+    const selected = expanded.map(r => r.model);
+    assert.ok(selected.includes('gemini-2.5-flash'));
+    assert.ok(selected.includes('gemini-2.0-flash'));
+});
