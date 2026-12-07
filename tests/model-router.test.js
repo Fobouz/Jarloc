@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRateLimiter } from '../src/core/translation/rateLimiter.js';
-import { classifyWorkload, createModelRouter, getRouteCapabilities } from '../src/core/translation/modelRouter.js';
+import { classifyWorkload, createModelRouter, expandSmartRoutes, getRouteCapabilities, pickBestDefaultModel } from '../src/core/translation/modelRouter.js';
 
 test('classifyWorkload and getRouteCapabilities differentiate small fast routes from large-TPM and slower routes', () => {
     assert.equal(classifyWorkload('{"a":"hello"}', 1), 'small');
@@ -123,4 +123,48 @@ test('modelRouter applies longer cooldown on 503 overload and classifies big mod
     });
     assert.equal(largeByTotal.workload, 'large');
     assert.equal(largeByTotal.route.provider, 'gemini');
+});
+
+test('pickBestDefaultModel skips incompatible models and expandSmartRoutes enables intra-provider failover', () => {
+    const geminiModels = [
+        'antigravity-preview-05-2026',
+        'gemini-2.0-flash-exp-image-generation',
+        'gemini-2.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemma-3-27b-it'
+    ];
+    assert.equal(pickBestDefaultModel('gemini', geminiModels), 'gemini-3.5-flash-lite');
+
+    const groqModels = [
+        'allam-2-7b',
+        'canopylabs/orpheus-v1-english',
+        'llama-3.3-70b-versatile',
+        'whisper-large-v3'
+    ];
+    assert.equal(pickBestDefaultModel('groq', groqModels), 'llama-3.3-70b-versatile');
+
+    const expanded = expandSmartRoutes([
+        { provider: 'gemini', model: 'gemini-3.5-flash-lite', models: geminiModels, connectedAt: 1 },
+        { provider: 'openrouter', model: 'openrouter/free', models: ['openrouter/free'], connectedAt: 1 }
+    ]);
+    assert.deepEqual(
+        expanded.filter(r => r.provider === 'gemini').map(r => r.model),
+        ['gemini-3.5-flash-lite', 'gemini-2.5-flash']
+    );
+
+    const router = createModelRouter();
+    // 400 permanently exhausts only the failing route, preserving sibling models of the same provider.
+    const badResult = router.recordFailure({ provider: 'gemini', model: 'antigravity-preview-05-2026' }, Object.assign(new Error('Error 400: JSON mode is not enabled'), { status: 400 }));
+    assert.equal(badResult.action, 'exhausted');
+
+    // 503 on primary Gemini large route fails over to backup Gemini model before OpenRouter.
+    router.recordFailure(expanded[0], Object.assign(new Error('Error 503: high demand'), { status: 503 }));
+    const nextLarge = router.selectRoute({
+        routes: expanded,
+        chunkText: 'x'.repeat(6500),
+        keyCount: 30,
+        excludeKeys: new Set(['gemini:gemini-3.5-flash-lite'])
+    });
+    assert.equal(nextLarge.route.provider, 'gemini');
+    assert.equal(nextLarge.route.model, 'gemini-2.5-flash');
 });

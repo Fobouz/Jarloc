@@ -9,7 +9,7 @@ import { splitJson } from '../utils/helpers';
 import { prepareTranslation, finalizeTranslation, translateChunks, createOperationGate } from '../core/translation/integrity';
 import { retryTranslation, isTemporaryProviderError } from '../core/translation/retry.js';
 import { createRateLimiter } from '../core/translation/rateLimiter.js';
-import { createModelRouter, getRouteCapabilities, routeKey } from '../core/translation/modelRouter.js';
+import { createModelRouter, expandSmartRoutes, getRouteCapabilities, routeKey } from '../core/translation/modelRouter.js';
 import { openDocumentProgress } from '../core/storage/documentProgress.js';
 import { guideMEPath, extractGuideMEStrings, applyGuideMETranslations } from '../core/processors/guideME.js';
 import { useTranslationTimer } from './useTranslationTimer.js';
@@ -234,7 +234,7 @@ export const useTranslation = (
                         anyRecoverable = true;
                     }
                     if (hasFallback) {
-                        log(`🔄 ${pick.route.provider} (${pick.route.model}) falló (${error.message}). Rotando automáticamente a otro proveedor...`, 'warning');
+                        log(`🔄 ${pick.route.provider} (${pick.route.model}) falló (${error.message}). Rotando automáticamente a otro modelo/proveedor...`, 'warning');
                         continue;
                     }
                     break;
@@ -375,9 +375,10 @@ export const useTranslation = (
             const protectedContent = JSON.stringify(protectedSource);
             const keyCount = Array.isArray(protectedSource) ? protectedSource.length : Object.keys(protectedSource).length;
             const totalResourceKeys = Number(sourceDescriptor?.workload?.totalKeys) || 0;
-            const smartRoutes = engineSettings.smartRoutingEnabled !== false
+            const rawConnections = engineSettings.smartRoutingEnabled !== false
                 ? (engineSettings.routableConnectionsRef?.current || engineSettings.routableConnections || [])
                 : [];
+            const smartRoutes = expandSmartRoutes(rawConnections);
             const useSmartRouting = smartRoutes.length >= 2;
             const activeRoutes = useSmartRouting
                 ? smartRoutes

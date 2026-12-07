@@ -7,6 +7,134 @@ const READY_THRESHOLD_MS = 2_500;
 const AFFINITY_BONUS = 1.1;
 
 /**
+ * Check whether a model ID is a text/JSON translation model for its provider.
+ */
+export function isJsonTranslationModel(provider, model = '') {
+    const id = String(model || '').toLowerCase();
+    if (!id) return false;
+    if (provider === 'gemini') {
+        if (!id.startsWith('gemini-')) return false;
+        return !/embedding|image|tts|audio|live|robotics|computer-use|vision|customtools/i.test(id);
+    }
+    if (provider === 'groq') {
+        return !/whisper|tts|orpheus|guard|safeguard|compound|allam|playai|speech|audio|vision-preview/i.test(id);
+    }
+    if (provider === 'openrouter') {
+        return !/embed|tts|whisper|image|audio|guard/i.test(id);
+    }
+    if (provider === 'deepseek' || provider === 'local') {
+        return !/embed|tts|whisper/i.test(id);
+    }
+    return true;
+}
+
+/**
+ * Score a provider model for fast JSON translation (lower score is preferred).
+ */
+export function rankTranslationModel(provider, model = '') {
+    if (!isJsonTranslationModel(provider, model)) return 999;
+    const id = String(model || '').toLowerCase();
+
+    if (provider === 'gemini') {
+        const versionMatch = id.match(/^gemini-(\d+(?:\.\d+)?)/);
+        const version = versionMatch ? Number(versionMatch[1]) : 0;
+        const previewPenalty = /preview|exp/.test(id) ? 0.3 : 0;
+        let base = 40;
+        if (/flash-lite/.test(id)) base = 10;
+        else if (/flash/.test(id) && !/thinking|\bpro\b|-pro/.test(id)) base = 20;
+        else if (/\bpro\b|-pro/.test(id)) base = 30;
+        return base - version * 0.5 + previewPenalty;
+    }
+
+    if (provider === 'groq') {
+        if (/llama-3\.3-70b/.test(id)) return 10;
+        if (/\bqwen/.test(id)) return 12;
+        if (/gpt-oss-120b/.test(id)) return 14;
+        if (/llama-3\.1-8b-instant|llama-4/.test(id)) return 16;
+        if (/gpt-oss-20b/.test(id)) return 18;
+        return 30;
+    }
+
+    if (provider === 'openrouter') {
+        if (id === 'openrouter/free') return 10;
+        if (!/-vl\b|vision|thinking|reasoning/.test(id)) return 18;
+        return 30;
+    }
+
+    if (provider === 'deepseek') {
+        if (id === 'deepseek-chat') return 10;
+        if (id === 'deepseek-reasoner') return 20;
+        return 25;
+    }
+
+    return 20;
+}
+
+/**
+ * Sort discovered provider models with the best JSON translation models first.
+ */
+export function sortModelsForProvider(provider, models = []) {
+    if (!Array.isArray(models) || models.length <= 1) return [...(models || [])];
+    return [...models].sort((a, b) => {
+        const diff = rankTranslationModel(provider, a) - rankTranslationModel(provider, b);
+        return diff !== 0 ? diff : String(a).localeCompare(String(b));
+    });
+}
+
+/**
+ * Pick the best default model ID for fast JSON translation.
+ */
+export function pickBestDefaultModel(provider, models = []) {
+    if (!Array.isArray(models) || !models.length) return '';
+    const sorted = sortModelsForProvider(provider, models);
+    return isJsonTranslationModel(provider, sorted[0]) ? sorted[0] : models[0];
+}
+
+/**
+ * Expand connected provider entries into primary + compatible backup model routes.
+ */
+export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 4 } = {}) {
+    const routes = [];
+    const seen = new Set();
+    for (const entry of connections) {
+        if (!entry || !SMART_ROUTABLE_PROVIDERS.has(entry.provider) || !entry.model) continue;
+        const primary = {
+            provider: entry.provider,
+            model: entry.model,
+            localUrl: entry.localUrl,
+            connectedAt: entry.connectedAt,
+            isPrimary: true
+        };
+        const primaryKey = routeKey(primary);
+        if (!seen.has(primaryKey)) {
+            seen.add(primaryKey);
+            routes.push(primary);
+        }
+        const backups = sortModelsForProvider(
+            entry.provider,
+            (entry.models || []).filter(model => model !== entry.model && isJsonTranslationModel(entry.provider, model))
+        );
+        let added = 0;
+        for (const model of backups) {
+            if (added >= Math.max(0, maxModelsPerProvider - 1)) break;
+            const backup = {
+                provider: entry.provider,
+                model,
+                localUrl: entry.localUrl,
+                connectedAt: entry.connectedAt,
+                isPrimary: false
+            };
+            const backupKey = routeKey(backup);
+            if (seen.has(backupKey)) continue;
+            seen.add(backupKey);
+            routes.push(backup);
+            added++;
+        }
+    }
+    return routes;
+}
+
+/**
  * Describe chunk sizing, request timeout, and workload preferences for a provider/model.
  */
 export function getRouteCapabilities(provider, model = '') {
@@ -167,7 +295,8 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
             const routeCooldown = Math.max(0, state.cooldownUntil - currentNow);
             const waitMs = Math.max(rateWait, routeCooldown);
             const baseRank = capabilities.priorityForSize[workload] ?? 2;
-            const score = baseRank - (preferredKey && key === preferredKey ? AFFINITY_BONUS : 0);
+            const fallbackPenalty = route.isPrimary === false ? 0.6 : 0;
+            const score = baseRank + fallbackPenalty - (preferredKey && key === preferredKey ? AFFINITY_BONUS : 0);
             evaluated.push({ route, key, waitMs, workload, capabilities, score });
         }
 
@@ -209,12 +338,14 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
 
         if (
             isDailyQuotaError(error?.message) ||
+            status === 400 ||
             status === 401 ||
             status === 403 ||
+            status === 404 ||
             (status === 429 && Number(error?.retryAfterMs) > 60_000)
         ) {
             state.exhausted = true;
-            state.exhaustedReason = error?.message || 'Cuota agotada o clave inválida';
+            state.exhaustedReason = error?.message || 'Cuota agotada o modelo/clave incompatible';
             return { action: 'exhausted', reason: state.exhaustedReason };
         }
 

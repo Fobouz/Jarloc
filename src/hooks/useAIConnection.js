@@ -3,7 +3,7 @@ import { discoverGeminiModels } from '../core/translators/gemini.js';
 import { discoverLocalModels } from '../core/translators/localLLM.js';
 import { discoverOpenAIModels, PROVIDERS_CONFIG } from '../core/translators/openaiCompatible.js';
 import { hyMT2BaseUrl } from '../core/translators/hymt2Endpoint.js';
-import { SMART_ROUTABLE_PROVIDERS } from '../core/translation/modelRouter.js';
+import { SMART_ROUTABLE_PROVIDERS, pickBestDefaultModel, sortModelsForProvider } from '../core/translation/modelRouter.js';
 import { browserCredentialStorage, readCredentials, saveCredential, forgetCredential, CREDENTIAL_KEYS } from '../core/storage/apiCredentials.js';
 
 const HY_MODEL = 'hy-mt2-1.8b-q8';
@@ -224,18 +224,24 @@ export const useAIConnection = (log) => {
                     : 'Conexión disponible, pero no se pudo completar el guardado de la clave. Revisá los datos de este sitio antes de cerrar.' }));
                 if (saved) setLegacyKeys(prev => ({ ...prev, [connectedProvider]: false }));
             }
+            const orderedModels = SMART_ROUTABLE_PROVIDERS.has(connectedProvider)
+                ? sortModelsForProvider(connectedProvider, validModels)
+                : validModels;
+            const defaultModel = SMART_ROUTABLE_PROVIDERS.has(connectedProvider)
+                ? pickBestDefaultModel(connectedProvider, orderedModels)
+                : orderedModels[0];
             const nextEntry = {
                 provider: connectedProvider,
-                model: validModels[0],
-                models: validModels,
+                model: defaultModel,
+                models: orderedModels,
                 localUrl: connectedUrl,
                 connectedAt: Date.now()
             };
             connectedProvidersRef.current = { ...connectedProvidersRef.current, [connectedProvider]: nextEntry };
             setConnectedProviders(prev => ({ ...prev, [connectedProvider]: nextEntry }));
-            setModelsList(validModels);
-            selectedModelRef.current = validModels[0];
-            setSelectedModelState(validModels[0]);
+            setModelsList(orderedModels);
+            selectedModelRef.current = defaultModel;
+            setSelectedModelState(defaultModel);
             setConnectionStatus('success');
             log(`Conectado. ${validModels.length} modelos encontrados.`, 'success');
         } catch (err) {
