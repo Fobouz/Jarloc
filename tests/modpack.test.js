@@ -227,10 +227,24 @@ test('combineResourcePacks supports last-wins for Patchouli collisions while kee
     assert.deepEqual(collisions, [{ path: patchouliPath }]);
     assert.deepEqual(await read(combined, patchouliPath), { name: 'Second' });
 
-    const langA = jsonFile(new JSZip(), 'assets/demo/lang/es_es.json', { key: 'Uno' });
-    const langB = jsonFile(new JSZip(), 'assets/demo/lang/es_es.json', { key: 'Dos' });
+    const langA = jsonFile(new JSZip(), 'assets/demo/lang/es_es.json', { key: 'Uno', sharedOnlyA: 'A' });
+    const langB = jsonFile(new JSZip(), 'assets/demo/lang/es_es.json', { key: 'Dos', sharedOnlyB: 'B' });
     await assert.rejects(
         combineResourcePacks([await archive(langA), await archive(langB)], [], '1.20.1', { patchouliConflictPolicy: 'last-wins' }),
         /Conflicto/
     );
+
+    const langCollisions = [];
+    const combinedLang = await combineResourcePacks(
+        [await archive(langA), await archive(langB)],
+        [],
+        '1.21.1',
+        {
+            langConflictPolicy: 'last-wins',
+            onLangConflict: info => langCollisions.push(info)
+        }
+    );
+    assert.deepEqual(langCollisions, [{ path: 'assets/demo/lang/es_es.json', key: 'key', previous: 'Uno', next: 'Dos' }]);
+    assert.deepEqual(await read(combinedLang, 'assets/demo/lang/es_es.json'), { key: 'Dos', sharedOnlyA: 'A', sharedOnlyB: 'B' });
+    assert.equal((await read(combinedLang, 'pack.mcmeta')).pack.pack_format, 34);
 });

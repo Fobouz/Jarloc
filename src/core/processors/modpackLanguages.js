@@ -218,7 +218,7 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
 
 // Base packs are layered in order; generated language keys take precedence.
 // Conflicting generated translations are rejected instead of silently losing a mod's text.
-export async function combineResourcePacks(results, basePacks = [], minecraftVersion = '1.20.1', { patchouliConflictPolicy = 'error', onPatchouliConflict = () => {} } = {}) {
+export async function combineResourcePacks(results, basePacks = [], minecraftVersion = '1.20.1', { patchouliConflictPolicy = 'error', onPatchouliConflict = () => {}, langConflictPolicy = 'error', onLangConflict = () => {} } = {}) {
     const packFormats = { '1.20.1': 15, '1.21.1': 34 };
     if (!Object.hasOwn(packFormats, minecraftVersion)) throw new Error('Versión de Minecraft no soportada: ' + minecraftVersion);
     const output = new JSZip();
@@ -236,7 +236,13 @@ export async function combineResourcePacks(results, basePacks = [], minecraftVer
                 if (isGenerated) {
                     const prior = generated.get(path) || {};
                     for (const [key, value] of Object.entries(incoming)) {
-                        if (Object.hasOwn(prior, key) && prior[key] !== value) throw new Error(`Conflicto entre mods: ${path} → ${key}`);
+                        if (Object.hasOwn(prior, key) && prior[key] !== value) {
+                            if (langConflictPolicy === 'last-wins') {
+                                onLangConflict({ path, key, previous: prior[key], next: value });
+                            } else {
+                                throw new Error(`Conflicto entre mods: ${path} → ${key}`);
+                            }
+                        }
                     }
                     generated.set(path, { ...prior, ...incoming });
                 }

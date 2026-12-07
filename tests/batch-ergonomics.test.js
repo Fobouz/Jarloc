@@ -114,6 +114,14 @@ test('useBatchProcessing registers onFallback on JSON and FTB branches, marks mu
     assert.match(hookSource, /const handleReexportCached = async \(\) =>/);
     assert.match(hookSource, /return\s*\{[\s\S]*handleReexportCached[\s\S]*\};/);
 
+    const downloadStart = hookSource.indexOf('const handleDownloadAll = async () =>');
+    const exportStart = hookSource.indexOf('const handleExportProgress = async () =>');
+    assert.ok(downloadStart !== -1 && exportStart !== -1);
+    const downloadBranch = hookSource.slice(downloadStart, exportStart);
+    assert.match(hookSource, /langConflictPolicy:\s*'last-wins'/);
+    assert.match(downloadBranch, /document\.body\.appendChild\(a\)/);
+    assert.match(downloadBranch, /setTimeout\(\(\) => URL\.revokeObjectURL\(url\), 1000\)/);
+
     assert.match(componentSource, /onReexportCached/);
     assert.match(componentSource, /onReexportCached\s*&&\s*!isRunning\s*&&\s*!isPaused\s*&&\s*totalCount\s*>\s*0/);
     assert.match(componentSource, /Exportar desde caché/);

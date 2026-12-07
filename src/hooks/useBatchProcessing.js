@@ -431,10 +431,26 @@ export const useBatchProcessing = (
         }
     };
 
-    const patchouliCombineOptions = () => ({
-        patchouliConflictPolicy: 'last-wins',
-        onPatchouliConflict: ({ path }) => log(`[Batch] Colisión Patchouli resuelta por orden de carga: ${path}`, 'warning')
-    });
+    const createBatchCombineOptions = () => {
+        const langConflicts = new Map();
+        return {
+            options: {
+                patchouliConflictPolicy: 'last-wins',
+                onPatchouliConflict: ({ path }) => log(`[Batch] Colisión Patchouli resuelta por orden de carga: ${path}`, 'warning'),
+                langConflictPolicy: 'last-wins',
+                onLangConflict: ({ path, key }) => {
+                    if (!langConflicts.has(path)) langConflicts.set(path, []);
+                    langConflicts.get(path).push(key);
+                }
+            },
+            flushWarnings: () => {
+                for (const [path, keys] of langConflicts.entries()) {
+                    const sample = keys.slice(0, 5).join(', ') + (keys.length > 5 ? ', ...' : '');
+                    log(`[Batch] Colisión de idioma resuelta por orden de carga en ${path}: ${keys.length} clave(s) (${sample}).`, 'warning');
+                }
+            }
+        };
+    };
 
     const preparePrismResources = async version => {
         if (batchStatusRef.current !== 'idle' || !batchFiles.length || batchFiles.some(file => !['done', 'warning'].includes(file.status) || !file.resourcePack || !file.result)) throw new Error('Terminá el lote de idiomas y libros antes de instalarlo en Prism.');
@@ -448,7 +464,10 @@ export const useBatchProcessing = (
                 for (const root of books) await validatePrismBook(original, root);
             }
         }
-        return (await combineResourcePacks(batchFiles.map(file => file.result), [], version, patchouliCombineOptions())).generateAsync({ type: 'uint8array' });
+        const { options, flushWarnings } = createBatchCombineOptions();
+        const combined = await combineResourcePacks(batchFiles.map(file => file.result), [], version, options);
+        flushWarnings();
+        return combined.generateAsync({ type: 'uint8array' });
     };
 
     // Download all completed translations as a ZIP
@@ -468,7 +487,9 @@ export const useBatchProcessing = (
             let downloadZip = megaZip;
             if (languagePacks.length) {
                 if (new Set(languagePacks.map(file => file.locale)).size !== 1) throw new Error('El lote contiene idiomas distintos.');
-                const combined = await combineResourcePacks(languagePacks.map(file => file.result), basePacks, minecraftVersion, patchouliCombineOptions());
+                const { options, flushWarnings } = createBatchCombineOptions();
+                const combined = await combineResourcePacks(languagePacks.map(file => file.result), basePacks, minecraftVersion, options);
+                flushWarnings();
                 if (!otherFiles.length) downloadZip = combined;
                 else megaZip.file(`Jarloc-resourcepack-${minecraftVersion}.zip`, await combined.generateAsync({ type: 'uint8array' }));
             }
@@ -488,8 +509,10 @@ export const useBatchProcessing = (
             const a = document.createElement('a');
             a.href = url;
             a.download = `jarloc_batch_${completedFiles.length}_mods.zip`;
+            document.body.appendChild(a);
             a.click();
-            URL.revokeObjectURL(url);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
             log(`[Batch] Descargados ${completedFiles.length} resultados validados${pending.length ? `; ${pending.length} mods conservan textos pendientes.` : '.'}`, pending.length ? 'warning' : 'success');
         } catch (err) {
             log(`[Batch] Error al descargar: ${err.message}`, 'error');
