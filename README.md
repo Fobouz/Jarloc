@@ -1,8 +1,70 @@
-# JarLoc
+<div align="center">
+  <img src=".github/assets/logo-cube.png" alt="JarLoc Core" width="88" height="88" />
+  <h1>JarLoc Core</h1>
+  <p>
+    <strong>Traductor web para mods, libros y misiones de Minecraft.</strong><br />
+    Procesamiento local en el navegador · BYOK (Gemini, Groq, DeepSeek, OpenRouter gratis y servidores locales) · Open Source (MPL-2.0 / MIT)
+  </p>
+  <p>
+    <a href="https://jarloc.vercel.app/"><strong>Probar beta en Vercel</strong></a> ·
+    <a href="https://github.com/Fobouz/Jarloc/issues">Reportar un problema</a> ·
+    <a href="PRIVACY.md">Privacidad</a> ·
+    <a href="#english-quick-start">English quick start</a>
+  </p>
+</div>
 
-Herramienta web para traducir recursos de mods, libros compatibles (**Patchouli** y **GuideME**) y misiones **FTB Quests** de Minecraft. Construida con React/Vite, procesamiento local en el navegador y soporte **BYOK** (*Bring Your Own Key*) para Gemini, Groq, DeepSeek, OpenRouter (modelos gratuitos) y endpoints locales (Hy-MT2 experimental).
+<p align="center">
+  <img src=".github/assets/preview-home.png" alt="Interfaz principal de JarLoc Core" width="100%" />
+</p>
 
-**Estado: beta pública (`1.2`).** Conserva la estructura necesaria para que el juego funcione, pero no garantiza traducciones perfectas ni compatibilidad con todos los formatos de todos los modpacks. Hacé siempre una copia de seguridad y probá primero en una instancia aislada.
+> **Estado: beta pública (`1.2`).** JarLoc conserva la estructura técnica necesaria para que Minecraft cargue tus traducciones, pero no garantiza traducciones perfectas ni compatibilidad con todos los formatos de todos los modpacks. Hacé siempre una copia de seguridad y probá primero en una instancia aislada.
+
+<details>
+<summary><strong>Ver vista del editor y traducción en curso</strong></summary>
+<br />
+<img src=".github/assets/preview-editor.png" alt="Editor lado a lado y progreso de traducción en JarLoc Core" width="100%" />
+</details>
+
+---
+
+## Qué incluye JarLoc
+
+- **100 % local en tu navegador (BYOK):** abre, inspecciona y reempaqueta archivos localmente sin backend ni cuentas. Únicamente los textos seleccionados se envían al proveedor de IA que elegís (**Gemini**, **Groq**, **DeepSeek**, **OpenRouter** restringido en código a modelos gratuitos o un servidor local como **Hy-MT2** experimental).
+- **Formatos del ecosistema Minecraft:**
+  - **Mods y packs:** `.jar`, `.zip`, `.mrpack` y archivos de idioma `.json` / `.lang` independientes.
+  - **Libros y guías:** **Patchouli** y **GuideME** (conservando títulos técnicos, recetas y marcado).
+  - **Misiones:** **FTB Quests** (SNBT clásico y tablas de idioma **JSON5** nativas).
+- **Protección estricta de integridad:** valida claves, tipos, saltos de línea, variables (`%s`, `%1$s`, `{0}`), códigos de formato (`§`) y macros antes de aceptar una traducción; bloquea JSON con claves duplicadas.
+- **Lotes resilientes y enrutamiento multi-API:** ritmo adaptativo por proveedor, rotación inteligente cuando conectás 2 o más APIs, failover automático ante `429`/`503` o salidas dañadas, pausa/reanudación y progreso guardado en **IndexedDB** (con copia JSON portátil).
+- **Memoria de traducciones:** reutiliza textos compatibles entre versiones de un mismo mod tras comprobar texto origen, idioma, recurso, formato y variables.
+- **Inspección de modpacks (solo lectura):** revisá qué recursos reconoce JarLoc en una carpeta instalada o `.mrpack` sin modificar archivos ni iniciar traducciones.
+- **Instalación guiada para Prism Launcher:** comprueba el cargador y las versiones compatibles, crea copias de seguridad automáticas e instala el paquete de recursos o los archivos de misiones.
+
+---
+
+## Cómo funciona
+
+1. **Respaldá tu modpack** y cargá uno o varios `.jar`, `.zip`, `.mrpack`, `.json` o la carpeta instalada.
+2. **Conectá tu proveedor de IA** y elegí el idioma de destino. Las claves nuevas permanecen solo en memoria durante la sesión; recordarlas en `localStorage` es opcional por proveedor. Los límites de cuota y posibles cargos dependen del proveedor elegido.
+3. **Traducí y revisá el resultado** archivo por archivo o en lote, con consola de diagnóstico local y exportación redactada.
+4. **Exportá o instalá en Prism:** descargá el resource pack / mod / misiones o usá el asistente **Preparar traducción para Prism** para instalar con respaldo.
+
+> Leé [PRIVACY.md](PRIVACY.md) antes de traducir material privado. **Hy-MT2** y el **inspector de textos en juego** son funciones experimentales; Hy-MT2 requiere un servidor local ejecutado por el usuario.
+
+---
+
+## Compatibilidad comprobada (alcance acotado)
+
+| Cliente / Loader | Minecraft | Dependencias de misiones ensayadas |
+|---|---|---|
+| **Forge** | `1.20.1` | Forge `47.4.10` / `47.4.20` · FTB Quests `2001.4.18` / `2001.4.22` |
+| **Fabric** | `1.20.1` | Loader `0.14.24` · FTB Quests `2001.1.7` |
+| **Fabric** | `1.21.1` | Loader `0.16.10` · FTB Quests `2101.1.36` |
+| **NeoForge** | `1.21.1` | NeoForge `21.1.200` · FTB Quests `2101.1.36` |
+
+Son muestras concretas ensayadas, no una certificación universal de todo modpack, misión o versión de Minecraft. No intercambies JAR clientes entre cargadores. Priorizá un navegador de escritorio basado en **Chromium** (Chrome / Edge).
+
+---
 
 ## Ejecutar y probar localmente
 
@@ -17,34 +79,16 @@ npm run verify:beta
 npm run preview
 ```
 
-- `npm run build:beta` genera el artefacto público de beta en `dist-beta/` (sin cargar CheerpJ ni incluir los JAR de ASM).
-- `npm run verify:beta` valida el artefacto generado, las licencias/avisos de ejecución, los hashes de los clientes y verifica ausencia de secretos o rutas personales.
-- `npm test` ejecuta la suite pública de pruebas unitarias e integración; `npm run lint` ejecuta ESLint; `.github/workflows/validate.yml` corre la validación automática completa en CI.
-- El servidor `npm run dev` sirve para editar el frontend; para revisar los activos públicos de la beta y la descarga de clientes usá `npm run build:beta` + `npm run preview`.
+- `npm run build:beta` genera el artefacto público de beta en `dist-beta/` (sin CheerpJ ni JARs de ASM).
+- `npm run verify:beta` valida el artefacto generado, los avisos de licencias, los hashes de los clientes y verifica ausencia de secretos o rutas personales.
+- `npm test` corre la suite pública de pruebas unitarias e integración; `npm run lint` ejecuta ESLint; `.github/workflows/validate.yml` corre toda la validación en CI.
+- `npm run dev` sirve para desarrollar el frontend; para revisar el artefacto público exacto y las descargas de clientes usá `npm run build:beta` + `npm run preview`.
 
-## Cómo funciona la traducción
-
-1. Conservá una copia de respaldo de tu modpack y seleccioná los `.jar`, `.zip` o JSON independientes que querés traducir.
-2. Elegí idioma destino y proveedor de IA. Las claves nuevas quedan solo en memoria durante la sesión; recordarlas en `localStorage` es opcional por proveedor. Los límites de cuota y eventuales cargos dependen del proveedor elegido.
-3. Revisá el resumen, descargá el resultado y probalo en una instancia aislada.
-4. Para misiones **FTB Quests**, usá el instalador guiado (pensado para Prism Launcher): comprueba dependencias del cliente, realiza respaldos y muestra los archivos que prepara.
-
-Los archivos se procesan en tu navegador y únicamente los textos seleccionados se envían al proveedor de IA elegido. Leé [PRIVACY.md](PRIVACY.md) antes de traducir material privado. **Hy-MT2** requiere un servidor local configurado por el usuario y sigue siendo experimental.
-
-## Compatibilidad comprobada (alcance acotado)
-
-| Cliente / Loader | Minecraft | Dependencias de misiones ensayadas |
-|---|---|---|
-| Forge | 1.20.1 | Forge 47.4.10 / 47.4.20; FTB Quests 2001.4.18 / 2001.4.22 |
-| Fabric | 1.20.1 | Loader 0.14.24; FTB Quests 2001.1.7 |
-| Fabric | 1.21.1 | Loader 0.16.10; FTB Quests 2101.1.36 |
-| NeoForge | 1.21.1 | NeoForge 21.1.200; FTB Quests 2101.1.36 |
-
-Son muestras concretas ensayadas, no una certificación universal de todo modpack, misión o versión de Minecraft. No intercambies JAR clientes entre cargadores. Priorizá un navegador de escritorio basado en **Chromium** (Chrome / Edge).
+---
 
 ## Clientes de Minecraft (`jarloc-client-mod/`)
 
-Las fuentes de los clientes opcionales están en `jarloc-client-mod/` (requieren Gradle 8.8 y Java 17 para 1.20.1 o Java 21 para 1.21.1):
+Las fuentes de los clientes opcionales están en `jarloc-client-mod/` (requieren Gradle 8.8 y Java 17 para `1.20.1` o Java 21 para `1.21.1`):
 
 ```text
 gradle -p jarloc-client-mod :forge:build -PjarlocLoader=forge
@@ -55,15 +99,16 @@ gradle -p jarloc-client-mod :neoforge:build -PjarlocLoader=neoforge -Pjava_versi
 
 Los hashes publicados están fijados en `src/core/prism/install.js` y documentados en `public/jarloc/README.md`.
 
+---
+
 ## Licencias, privacidad y seguridad
 
-- Aplicación web propia: **[MPL-2.0](LICENSE)** (ver alcance y excepciones en [LICENSING.md](LICENSING.md)).
-- Clientes de Minecraft (`jarloc-client-mod/` y `public/jarloc/`): **MIT**.
-- Componentes y avisos de terceros: [COMPONENTS.md](COMPONENTS.md), `THIRD_PARTY_NOTICES.txt`, `licenses/npm-runtime.json` y `public/asm/LICENSE.txt` (ASM 9.7 bajo BSD-3-Clause).
-- Seguridad de dependencias: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
-- Privacidad: [PRIVACY.md](PRIVACY.md).
+- **Aplicación web propia:** [MPL-2.0](LICENSE) (ver alcance y excepciones en [LICENSING.md](LICENSING.md)).
+- **Clientes de Minecraft** (`jarloc-client-mod/` y `public/jarloc/`): **MIT**.
+- **Componentes y avisos de terceros:** [COMPONENTS.md](COMPONENTS.md), `THIRD_PARTY_NOTICES.txt`, `licenses/npm-runtime.json` y `public/asm/LICENSE.txt` (ASM 9.7 bajo BSD-3-Clause).
+- **Seguridad y privacidad:** [SECURITY_REVIEW.md](SECURITY_REVIEW.md) · [PRIVACY.md](PRIVACY.md).
 
-JarLoc no está afiliado a Mojang ni a Microsoft. Al reportar errores, revisá y quitá claves API o datos personales antes de compartir registros, e indicá navegador, versión de Minecraft, loader y pasos para reproducir.
+JarLoc no está afiliado a Mojang ni a Microsoft. Al reportar errores en [Issues](https://github.com/Fobouz/Jarloc/issues), revisá y quitá claves API o datos personales antes de compartir registros, e indicá navegador, versión de Minecraft, cargador y pasos para reproducir.
 
 [Apoyar el proyecto en Ko-fi](https://ko-fi.com/fouboz).
 
@@ -71,8 +116,9 @@ JarLoc no está afiliado a Mojang ni a Microsoft. Al reportar errores, revisá y
 
 ## English quick start
 
-JarLoc (`1.2` beta) is a browser-based tool for translating Minecraft mod language files, supported books (**Patchouli**, **GuideME**), and **FTB Quests** using BYOK AI providers (Gemini, Groq, DeepSeek, free OpenRouter models, or a user-hosted experimental Hy-MT2 server). Always back up your modpack and test in an isolated instance.
+**JarLoc Core** (`1.2` public beta — [live demo](https://jarloc.vercel.app/)) is a browser-based tool for translating Minecraft mod language files, supported books (**Patchouli**, **GuideME**), and **FTB Quests** (SNBT / JSON5) using BYOK AI providers (**Gemini**, **Groq**, **DeepSeek**, free **OpenRouter** models, or a user-hosted experimental **Hy-MT2** server). Always back up your modpack and test in an isolated instance.
 
-- **Setup & verify (Node.js 24):** `npm ci && npm test && npm run lint && npm run build:beta && npm run verify:beta && npm run preview`
+- **Key capabilities:** Local browser processing, strict placeholder/format integrity checks, multi-API smart routing & failover, persistent IndexedDB batch checkpoints, translation memory, read-only modpack content inspection, and guided Prism Launcher installation with backups.
+- **Run & verify locally (Node.js 24):** `npm ci && npm test && npm run lint && npm run build:beta && npm run verify:beta && npm run preview`
 - **Privacy:** Files are processed locally in your browser; only selected strings are sent to your chosen AI provider. API keys remain session-only by default unless you opt in to browser storage. See [PRIVACY.md](PRIVACY.md).
-- **Licenses:** Web app code is under **MPL-2.0** ([LICENSING.md](LICENSING.md)); Minecraft client mods are **MIT**; third-party notices are in `THIRD_PARTY_NOTICES.txt`, `licenses/npm-runtime.json`, and [COMPONENTS.md](COMPONENTS.md).
+- **Licenses:** Web app code is under **MPL-2.0** ([LICENSING.md](LICENSING.md)); Minecraft client mods are **MIT**; third-party notices live in `THIRD_PARTY_NOTICES.txt`, `licenses/npm-runtime.json`, and [COMPONENTS.md](COMPONENTS.md).

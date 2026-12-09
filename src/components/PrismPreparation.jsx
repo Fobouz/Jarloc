@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import JSZip from 'jszip';
+import { FolderOpen, Download, ShieldCheck, CheckCircle2, Package } from 'lucide-react';
 import Button from './ui/Button';
 import { CLIENT, FABRIC_CLIENTS, NEOFORGE_CLIENT, QUEST_VERSIONS, inspectPrismInstance, installPrismTranslation, installPrismResourcePack, validatePrismMapping } from '../core/prism/install.js';
 
@@ -17,6 +18,7 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
     const [manualVersion, setManualVersion] = useState('1.20.1');
     const [manualLoader, setManualLoader] = useState('forge');
     const folderAccess = typeof window.showDirectoryPicker === 'function';
+
     const clientBytes = async (client = CLIENT) => {
         const response = await fetch(client.url);
         if (!response.ok) throw new Error('No se pudo cargar el mod JarLoc incluido.');
@@ -26,8 +28,16 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
     const open = () => {
         cancelPicker();
         setPlan(null); setError(''); setResult(null); setClosed(false);
-        try { if (!resources) { const next = getMapping(); validatePrismMapping(next); setMapping(next); } dialogRef.current.showModal(); }
-        catch (failure) { log(failure.message, 'error'); }
+        try {
+            if (!resources) {
+                const next = getMapping();
+                validatePrismMapping(next);
+                setMapping(next);
+            }
+            dialogRef.current.showModal();
+        } catch (failure) {
+            log(failure.message, 'error');
+        }
     };
     const choose = async () => {
         const run = ++pickerRun.current;
@@ -37,8 +47,11 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
             if (run !== pickerRun.current) return;
             const next = await inspectPrismInstance(root, { quests: !resources, resources, lang });
             if (run === pickerRun.current) setPlan(next);
-        } catch (failure) { if (run === pickerRun.current && failure.name !== 'AbortError') setError(failure.message); }
-        finally { if (run === pickerRun.current) setChoosing(false); }
+        } catch (failure) {
+            if (run === pickerRun.current && failure.name !== 'AbortError') setError(failure.message);
+        } finally {
+            if (run === pickerRun.current) setChoosing(false);
+        }
     };
     const install = async () => {
         setBusy(true); setError('');
@@ -48,8 +61,11 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
                 : await installPrismTranslation(plan, mapping, await clientBytes(plan.clientBuild), { gameClosed: closed });
             setResult(installed);
             log(`Traducción instalada en ${installed.instance}. Copia de seguridad: ${installed.backupPath}.`, 'success');
-        } catch (failure) { setError(failure.message); }
-        finally { setBusy(false); }
+        } catch (failure) {
+            setError(failure.message);
+        } finally {
+            setBusy(false);
+        }
     };
     const manual = async () => {
         cancelPicker();
@@ -78,34 +94,170 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
             const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'jarloc-para-prism.zip'; anchor.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
             log('Archivos para instalación manual descargados. Seguí LEEME.txt para comprobar la versión y guardar los archivos anteriores.', 'info');
-        } catch (failure) { setError(failure.message); }
-        finally { setBusy(false); }
+        } catch (failure) {
+            setError(failure.message);
+        } finally {
+            setBusy(false);
+        }
     };
-    return <>
-        <Button variant="secondary" disabled={disabled} onClick={open}>Preparar traducción para Prism</Button>
-        <dialog ref={dialogRef} aria-labelledby="prism-preparation-title" className="prism-dialog glass-panel" onCancel={event => { if (busy) event.preventDefault(); else cancelPicker(); }}>
-            <h2 id="prism-preparation-title">Preparar traducción para Prism</h2>
-            <p>{resources ? 'Textos de mods y libros · Paquete de recursos para Minecraft 1.20.1 o 1.21.1.' : 'Misiones experimentales con Forge 1.20.1, Fabric 1.20.1 y 1.21.1, o NeoForge 1.21.1. Se comprueba el cargador y la versión de FTB Quests antes de instalar.'}</p>
-            {!result && <>
-                <p>En Prism, seleccioná la instancia y pulsá «Carpeta». Elegí esa carpeta aquí: debe contener mmc-pack.json.</p>
-                {folderAccess && <Button disabled={busy || choosing} onClick={choose}>{choosing ? 'Comprobando…' : 'Elegir carpeta de la instancia'}</Button>}
-                <section aria-label="Instalación manual">
-                    <p>{folderAccess ? 'Si el selector no se abre o preferís copiar los archivos, podés descargarlos para instalarlos manualmente.' : 'Este navegador no permite instalar directamente en una carpeta. Podés abrir JarLoc en Chrome o Edge, o descargar los archivos para instalarlos manualmente.'}</p>
-                    {resources && <><label>Versión de Minecraft<select aria-label="Minecraft del paquete de recursos" value={manualVersion} onChange={event => setManualVersion(event.target.value)} disabled={busy}><option>1.20.1</option><option>1.21.1</option></select></label><p>La descarga manual no comprueba la instancia ni crea una copia. Copiá el ZIP a resourcepacks y activalo en Minecraft.</p></>}
-                    {!resources && <><label>Cargador de mods<select aria-label="Cargador de la instalación manual" value={manualLoader} onChange={event => setManualLoader(event.target.value)} disabled={busy}><option value="forge">Forge 47 · Minecraft 1.20.1</option><option value="fabric">Fabric</option><option value="neoforge">NeoForge 21.1.200 · Minecraft 1.21.1</option></select></label>{manualLoader === 'fabric' && <label>Versión de Minecraft<select aria-label="Minecraft de las misiones Fabric" value={manualVersion} onChange={event => setManualVersion(event.target.value)} disabled={busy}><option>1.20.1</option><option>1.21.1</option></select></label>}</>}
-                    <Button disabled={busy} onClick={manual}>Descargar instalación manual</Button>
-                </section>
-                {plan && <section aria-label="Instancia comprobada">
-                    <strong>{plan.name}</strong><p>Minecraft {plan.minecraft}{!resources && ` · ${plan.neoforge ? 'NeoForge ' + plan.neoforge : plan.fabric ? 'Fabric ' + plan.fabric : 'Forge ' + plan.forge} · FTB Quests comprobado.`}</p>
-                    <p>{resources ? `Se instalará resourcepacks/${plan.resourceName}.` : `Se instalarán mods/${plan.clientName} y config/jarloc/jarloc-mapping.json.`} Los archivos anteriores se guardarán en {plan.game.name}/jarloc-backups. Las partidas se conservan.</p>
-                    {resources && plan.previousResource && <p>El paquete de JarLoc anterior se reemplazará. Para instalar varios mods juntos, traducilos en un lote y prepará ese lote.</p>}
-                    <label className="flex gap-2 items-center"><input type="checkbox" checked={closed} disabled={busy} onChange={event => setClosed(event.target.checked)} />Minecraft está cerrado</label>
-                    <Button disabled={busy || !closed} onClick={install}>{busy ? 'Instalando…' : 'Guardar copia e instalar'}</Button>
-                </section>}
-            </>}
-            {error && <p role="alert" className="text-red-300">{error}</p>}
-            {result && <section role="status"><strong>Traducción instalada en {result.instance}.</strong><p>Copia de seguridad: {result.backupPath}</p><p>{resources ? `Iniciá la instancia. En Opciones → Paquetes de recursos, activá ${plan.resourceName} y elegí el idioma de la traducción.` : 'Iniciá la instancia desde Prism y elegí Español (España) en Minecraft.'}</p></section>}
-            <Button variant="ghost" disabled={busy} onClick={() => { cancelPicker(); dialogRef.current.close(); }}>Cerrar</Button>
-        </dialog>
-    </>;
+
+    return (
+        <>
+            <Button variant="secondary" disabled={disabled} onClick={open} className="!py-1.5 !px-3 text-xs">
+                <Package size={14} strokeWidth={1.75} className="text-cyan-300" aria-hidden="true" />
+                Preparar traducción para Prism
+            </Button>
+            <dialog
+                ref={dialogRef}
+                aria-labelledby="prism-preparation-title"
+                className="prism-dialog"
+                onCancel={event => { if (busy) event.preventDefault(); else cancelPicker(); }}
+            >
+                <div className="dialog-hero-header">
+                    <img
+                        src={resources ? '/assets/icon-json.png' : '/assets/icon-quests.png'}
+                        alt=""
+                        aria-hidden="true"
+                        width={40}
+                        height={40}
+                        draggable={false}
+                        className="object-contain shrink-0"
+                    />
+                    <div>
+                        <span className="inspector-eyebrow">PRISM LAUNCHER · INSTALACIÓN SEGURA</span>
+                        <h2 id="prism-preparation-title">Preparar traducción para Prism</h2>
+                    </div>
+                </div>
+                <p>
+                    {resources
+                        ? 'Textos de mods y libros · Paquete de recursos para Minecraft 1.20.1 o 1.21.1.'
+                        : 'Misiones experimentales con Forge 1.20.1, Fabric 1.20.1 y 1.21.1, o NeoForge 1.21.1. Se comprueba el cargador y la versión de FTB Quests antes de instalar.'}
+                </p>
+                {!result && (
+                    <>
+                        <p>En Prism, seleccioná la instancia y pulsá «Carpeta». Elegí esa carpeta aquí: debe contener mmc-pack.json.</p>
+                        {folderAccess && (
+                            <Button disabled={busy || choosing} onClick={choose}>
+                                <FolderOpen size={15} strokeWidth={1.9} aria-hidden="true" />
+                                {choosing ? 'Comprobando…' : 'Elegir carpeta de la instancia'}
+                            </Button>
+                        )}
+                        <section aria-label="Instalación manual">
+                            <p>
+                                {folderAccess
+                                    ? 'Si el selector no se abre o preferís copiar los archivos, podés descargarlos para instalarlos manualmente.'
+                                    : 'Este navegador no permite instalar directamente en una carpeta. Podés abrir JarLoc en Chrome o Edge, o descargar los archivos para instalarlos manualmente.'}
+                            </p>
+                            {resources && (
+                                <>
+                                    <label className="block text-xs text-[var(--color-text-secondary)]">
+                                        Versión de Minecraft
+                                        <select
+                                            aria-label="Minecraft del paquete de recursos"
+                                            value={manualVersion}
+                                            onChange={event => setManualVersion(event.target.value)}
+                                            disabled={busy}
+                                        >
+                                            <option>1.20.1</option>
+                                            <option>1.21.1</option>
+                                        </select>
+                                    </label>
+                                    <p>La descarga manual no comprueba la instancia ni crea una copia. Copiá el ZIP a resourcepacks y activalo en Minecraft.</p>
+                                </>
+                            )}
+                            {!resources && (
+                                <>
+                                    <label className="block text-xs text-[var(--color-text-secondary)]">
+                                        Cargador de mods
+                                        <select
+                                            aria-label="Cargador de la instalación manual"
+                                            value={manualLoader}
+                                            onChange={event => setManualLoader(event.target.value)}
+                                            disabled={busy}
+                                        >
+                                            <option value="forge">Forge 47 · Minecraft 1.20.1</option>
+                                            <option value="fabric">Fabric</option>
+                                            <option value="neoforge">NeoForge 21.1.200 · Minecraft 1.21.1</option>
+                                        </select>
+                                    </label>
+                                    {manualLoader === 'fabric' && (
+                                        <label className="block text-xs text-[var(--color-text-secondary)]">
+                                            Versión de Minecraft
+                                            <select
+                                                aria-label="Minecraft de las misiones Fabric"
+                                                value={manualVersion}
+                                                onChange={event => setManualVersion(event.target.value)}
+                                                disabled={busy}
+                                            >
+                                                <option>1.20.1</option>
+                                                <option>1.21.1</option>
+                                            </select>
+                                        </label>
+                                    )}
+                                </>
+                            )}
+                            <Button variant="secondary" disabled={busy} onClick={manual}>
+                                <Download size={14} strokeWidth={1.9} aria-hidden="true" />
+                                Descargar instalación manual
+                            </Button>
+                        </section>
+                        {plan && (
+                            <section aria-label="Instancia comprobada">
+                                <strong className="text-emerald-300 inline-flex items-center gap-1.5">
+                                    <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+                                    {plan.name}
+                                </strong>
+                                <p>
+                                    Minecraft {plan.minecraft}
+                                    {!resources && ` · ${plan.neoforge ? 'NeoForge ' + plan.neoforge : plan.fabric ? 'Fabric ' + plan.fabric : 'Forge ' + plan.forge} · FTB Quests comprobado.`}
+                                </p>
+                                <p>
+                                    {resources
+                                        ? `Se instalará resourcepacks/${plan.resourceName}.`
+                                        : `Se instalarán mods/${plan.clientName} y config/jarloc/jarloc-mapping.json.`}{' '}
+                                    Los archivos anteriores se guardarán en {plan.game.name}/jarloc-backups. Las partidas se conservan.
+                                </p>
+                                {resources && plan.previousResource && (
+                                    <p>El paquete de JarLoc anterior se reemplazará. Para instalar varios mods juntos, traducilos en un lote y prepará ese lote.</p>
+                                )}
+                                <label className="flex gap-2 items-center cursor-pointer text-sm">
+                                    <input
+                                        type="checkbox"
+                                        checked={closed}
+                                        disabled={busy}
+                                        onChange={event => setClosed(event.target.checked)}
+                                    />
+                                    Minecraft está cerrado
+                                </label>
+                                <Button disabled={busy || !closed} onClick={install}>
+                                    <ShieldCheck size={15} strokeWidth={1.9} aria-hidden="true" />
+                                    {busy ? 'Instalando…' : 'Guardar copia e instalar'}
+                                </Button>
+                            </section>
+                        )}
+                    </>
+                )}
+                {error && <p role="alert" className="text-rose-300">{error}</p>}
+                {result && (
+                    <section role="status">
+                        <strong className="text-emerald-300 inline-flex items-center gap-1.5">
+                            <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
+                            Traducción instalada en {result.instance}.
+                        </strong>
+                        <p>Copia de seguridad: {result.backupPath}</p>
+                        <p>
+                            {resources
+                                ? `Iniciá la instancia. En Opciones → Paquetes de recursos, activá ${plan.resourceName} y elegí el idioma de la traducción.`
+                                : 'Iniciá la instancia desde Prism y elegí Español (España) en Minecraft.'}
+                        </p>
+                    </section>
+                )}
+                <div className="mt-4 flex justify-end">
+                    <Button variant="ghost" disabled={busy} onClick={() => { cancelPicker(); dialogRef.current.close(); }}>
+                        Cerrar
+                    </Button>
+                </div>
+            </dialog>
+        </>
+    );
 }

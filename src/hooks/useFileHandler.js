@@ -193,9 +193,9 @@ export const useFileHandler = (log) => {
                 if (!isCurrent()) return;
                 console.error(e);
                 if (/^(mmc-pack|modrinth\.index|manifest|pack)\.json$/i.test(f.name)) {
-                    log('Este archivo es un manifiesto del launcher, no un archivo de idioma. Para traducir un modpack instalado, usá "¿Modpack instalado? Selecciona su carpeta" o seleccioná los archivos .jar dentro de mods/.', 'error');
+                    log('Este archivo es un manifiesto del launcher, no un archivo de idioma. Para traducir un modpack instalado, usá "¿Modpack instalado? Seleccioná su carpeta para traducir" o seleccioná los archivos .jar dentro de mods/.', 'error');
                 } else if ((!/\.[a-z0-9]{1,8}$/i.test(f.name) && f.size === 0) || /could not be found|NotFoundError|Is a directory|directory/i.test(e?.message || '')) {
-                    log('Parece que arrastraste una carpeta en lugar de archivos. Para un modpack instalado usá el botón "¿Modpack instalado? Selecciona su carpeta" o abrí la carpeta mods/ y seleccioná los archivos .jar.', 'error');
+                    log('Parece que arrastraste una carpeta en lugar de archivos. Para un modpack instalado usá el botón "¿Modpack instalado? Seleccioná su carpeta para traducir" o abrí la carpeta mods/ y seleccioná los archivos .jar.', 'error');
                 } else {
                     log(/\.json$/i.test(f.name) ? e.message : 'No se pudo importar el archivo: ' + e.message, 'error');
                 }

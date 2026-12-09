@@ -1,9 +1,28 @@
 import React from 'react';
-import { FileText, CheckCircle, Loader2, AlertCircle, Download, AlertTriangle, Pause, Play, Square, Trash2 } from 'lucide-react';
+import {
+    FileText, CheckCircle2, Loader2, AlertCircle, Download,
+    AlertTriangle, Pause, Play, Square, Trash2, RotateCcw,
+    Archive, Save, Layers
+} from 'lucide-react';
 import Button from './ui/Button';
 
-const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate, onPause, onResume, onStop, onClear, onExportProgress, onImportProgress, onReexportCached, reuseExisting = false, onReuseExisting, minecraftVersion = '1.20.1', onMinecraftVersion }) => {
-    // Safety check: ensure files is always an array
+const BatchProgress = ({
+    files = [],
+    status = 'idle',
+    onDownloadAll,
+    onTranslate,
+    onPause,
+    onResume,
+    onStop,
+    onClear,
+    onExportProgress,
+    onImportProgress,
+    onReexportCached,
+    reuseExisting = false,
+    onReuseExisting,
+    minecraftVersion = '1.20.1',
+    onMinecraftVersion
+}) => {
     const batchFiles = files || [];
     const completedCount = batchFiles.filter(f => f.status === 'done' || (f.status === 'warning' && !f.retryable)).length;
     const totalCount = batchFiles.length;
@@ -17,70 +36,86 @@ const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate
     return (
         <div className="w-full h-full flex flex-col overflow-hidden">
             {/* Header */}
-            <div className="p-4 border-b border-[var(--glass-border)] bg-black/40 flex justify-between items-center flex-wrap gap-2">
-                <div>
-                    <h2 className="text-lg font-bold text-gradient neon-text">
-                        Progreso del Lote
-                    </h2>
-                    <p className="text-sm text-[var(--color-text-muted)] font-mono">
-                        {completedCount} de {totalCount} archivos procesados
-                        {isPaused && <span className="ml-2 text-yellow-400">(PAUSADO)</span>}
-                        {isRunning && <span className="ml-2 text-cyan-400">(Traduciendo...)</span>}
-                    </p>
+            <div className="p-3.5 border-b border-[var(--glass-border)] bg-black/30 flex justify-between items-center flex-wrap gap-3">
+                <div className="flex items-center gap-3">
+                    <Layers size={22} strokeWidth={1.75} className="text-purple-300 shrink-0" aria-hidden="true" />
+                    <div>
+                        <h2 className="text-base font-bold text-gradient leading-tight">
+                            Progreso del Lote
+                        </h2>
+                        <p className="text-xs text-[var(--color-text-muted)] font-mono tabular-nums mt-0.5">
+                            {completedCount} de {totalCount} archivos procesados
+                            {isPaused && <span className="ml-2 text-amber-300">(PAUSADO)</span>}
+                            {isRunning && <span className="ml-2 text-cyan-300">(Traduciendo...)</span>}
+                        </p>
+                    </div>
                 </div>
-                <div className="flex gap-2 flex-wrap">
-                    {hasRetryable && !hasPending && !isRunning && !isPaused && <Button onClick={onTranslate} variant="primary">Reintentar pendientes</Button>}
-                    <label className="text-sm flex items-center gap-2">
+
+                <div className="flex items-center gap-2 flex-wrap">
+                    {hasRetryable && !hasPending && !isRunning && !isPaused && (
+                        <Button onClick={onTranslate} variant="primary" className="!py-1.5 !px-3 text-xs">
+                            <RotateCcw size={14} strokeWidth={1.9} aria-hidden="true" />
+                            Reintentar pendientes
+                        </Button>
+                    )}
+
+                    <label className="text-xs text-[var(--color-text-secondary)] flex items-center gap-2">
                         Minecraft
-                        <select aria-label="Versión de Minecraft del pack" value={minecraftVersion} onChange={event => onMinecraftVersion?.(event.target.value)} className="bg-black border border-[var(--glass-border)] rounded p-2">
-                            <option value="1.20.1">1.20.1</option>
-                            <option value="1.21.1">1.21.1</option>
+                        <select
+                            aria-label="Versión de Minecraft del pack"
+                            value={minecraftVersion}
+                            onChange={event => onMinecraftVersion?.(event.target.value)}
+                            className="glass-input workspace-select px-2.5 py-1.5 text-xs"
+                        >
+                            <option value="1.20.1" className="bg-[#0e1322]">1.20.1</option>
+                            <option value="1.21.1" className="bg-[#0e1322]">1.21.1</option>
                         </select>
                     </label>
+
                     {/* Start/Translate Button */}
                     {!isAllDone && hasPending && !isRunning && !isPaused && (
                         <Button
                             onClick={onTranslate}
                             variant="primary"
-                            className="px-4 py-2"
+                            className="!px-3.5 !py-1.5 text-xs"
                         >
-                            <FileText size={18} />
+                            <Play size={14} strokeWidth={2} aria-hidden="true" />
                             Traducir Lote
                         </Button>
                     )}
 
-                    {/* Pause Button - shown when running */}
+                    {/* Pause Button */}
                     {isRunning && onPause && (
                         <Button
                             onClick={onPause}
                             variant="ghost"
-                            className="px-3 py-2 border border-yellow-500/50 hover:bg-yellow-500/20"
+                            className="!px-3 !py-1.5 text-xs border-amber-400/45 hover:bg-amber-500/15"
                         >
-                            <Pause size={18} className="text-yellow-400" />
+                            <Pause size={14} strokeWidth={1.9} className="text-amber-300" aria-hidden="true" />
                             Pausar
                         </Button>
                     )}
 
-                    {/* Resume Button - shown when paused */}
+                    {/* Resume Button */}
                     {isPaused && onResume && (
                         <Button
                             onClick={onResume}
                             variant="primary"
-                            className="px-3 py-2"
+                            className="!px-3 !py-1.5 text-xs"
                         >
-                            <Play size={18} />
+                            <Play size={14} strokeWidth={2} aria-hidden="true" />
                             Reanudar
                         </Button>
                     )}
 
-                    {/* Stop Button - shown when running or paused */}
+                    {/* Stop Button */}
                     {(isRunning || isPaused) && onStop && (
                         <Button
                             onClick={onStop}
                             variant="danger"
-                            className="px-3 py-2"
+                            className="!px-3 !py-1.5 text-xs"
                         >
-                            <Square size={16} fill="currentColor" />
+                            <Square size={13} fill="currentColor" aria-hidden="true" />
                             Detener
                         </Button>
                     )}
@@ -90,9 +125,9 @@ const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate
                         <Button
                             onClick={onDownloadAll}
                             variant="secondary"
-                            className="px-4 py-2"
+                            className="!px-3.5 !py-1.5 text-xs"
                         >
-                            <Download size={18} />
+                            <Download size={14} strokeWidth={1.9} aria-hidden="true" />
                             {isAllDone ? 'Descargar Todo' : `Descargar (${downloadableCount})`}
                         </Button>
                     )}
@@ -101,87 +136,139 @@ const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate
                     {onReexportCached && !isRunning && !isPaused && totalCount > 0 && (
                         <Button
                             onClick={onReexportCached}
-                            variant="secondary"
-                            className="px-3 py-1.5 text-xs"
+                            variant="ghost"
+                            className="!px-3 !py-1.5 text-xs"
                         >
+                            <Archive size={14} strokeWidth={1.85} aria-hidden="true" />
                             Exportar desde caché
                         </Button>
                     )}
 
-                    {/* Clear Button - only when idle or stopped */}
+                    {/* Clear Button */}
                     {!isRunning && !isPaused && onClear && (
                         <Button
                             onClick={onClear}
                             variant="ghost"
-                            className="px-3 py-2 border border-red-500/30 hover:bg-red-500/20"
+                            aria-label="Vaciar lote"
+                            title="Vaciar lote"
+                            className="!px-2.5 !py-1.5 border-rose-500/30 hover:bg-rose-500/15 hover:border-rose-400/50"
                         >
-                            <Trash2 size={16} className="text-red-400" />
+                            <Trash2 size={14} strokeWidth={1.9} className="text-rose-400" aria-hidden="true" />
                         </Button>
                     )}
                 </div>
             </div>
 
-            {onExportProgress && <div className="px-4 py-2 text-xs border-b border-[var(--glass-border)] space-y-2">
-                <p>El progreso de idiomas se guarda en este navegador. Vuelve a seleccionar los mismos mods e idioma para retomar.</p>
-                <div className="flex gap-3 flex-wrap">
-                    <button onClick={onExportProgress} className="underline">Guardar copia del progreso</button>
-                    {!isRunning && !isPaused && <label>Recuperar copia del progreso<input aria-label="Recuperar copia del progreso" type="file" accept=".json" onChange={onImportProgress} className="block max-w-48" /></label>}
+            {onExportProgress && (
+                <div className="px-4 py-2.5 text-xs border-b border-[var(--glass-border)] bg-[#090d1b]/65 space-y-2 text-[var(--color-text-secondary)]">
+                    <p className="text-[var(--color-text-muted)]">
+                        El progreso de idiomas se guarda en este navegador. Vuelve a seleccionar los mismos mods e idioma para retomar.
+                    </p>
+                    <div className="flex items-center gap-3 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={onExportProgress}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--glass-border-strong)] bg-white/[0.04] hover:bg-purple-500/15 hover:border-purple-400/45 text-slate-200 cursor-pointer transition-colors"
+                        >
+                            <Save size={12} strokeWidth={1.9} className="text-cyan-300" aria-hidden="true" />
+                            Guardar copia del progreso
+                        </button>
+                        {!isRunning && !isPaused && (
+                            <label className="inline-flex items-center gap-2 text-[var(--color-text-secondary)]">
+                                <span>Recuperar copia del progreso</span>
+                                <input
+                                    aria-label="Recuperar copia del progreso"
+                                    type="file"
+                                    accept=".json"
+                                    onChange={onImportProgress}
+                                    className="block max-w-48 text-[11px] text-[var(--color-text-muted)]"
+                                />
+                            </label>
+                        )}
+                    </div>
+                    <label className="flex gap-2 items-center cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={reuseExisting}
+                            disabled={isRunning || isPaused}
+                            onChange={e => onReuseExisting?.(e.target.checked)}
+                            className="accent-purple-500"
+                        />
+                        Conservar traducciones válidas incluidas en los mods
+                    </label>
+                    <p className="text-[11px] text-[var(--color-text-muted)]">
+                        Activa esta opción si confías en el idioma incluido. Las cadenas que alteran variables se vuelven a traducir; el resto se conserva. El progreso del mismo JAR se recupera automáticamente.
+                    </p>
                 </div>
-                <label className="flex gap-2 items-center"><input type="checkbox" checked={reuseExisting} disabled={isRunning || isPaused} onChange={e => onReuseExisting?.(e.target.checked)} />Conservar traducciones válidas incluidas en los mods</label>
-                <p>Activa esta opción si confías en el idioma incluido. Las cadenas que alteran variables se vuelven a traducir; el resto se conserva. El progreso del mismo JAR se recupera automáticamente.</p>
-            </div>}
+            )}
+
             {/* Progress Bar */}
             {totalCount > 0 && (
-                <div className="px-4 py-3 bg-black/30 border-b border-[var(--glass-border)]">
-                    <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs text-cyan-400 font-mono">
+                <div className="px-4 py-2.5 bg-black/25 border-b border-[var(--glass-border)] tabular-nums">
+                    <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs text-cyan-300 font-mono">
                             Progreso: {completedCount}/{totalCount}
                         </span>
-                        <span className="text-xs text-gray-400 font-mono">
+                        <span className="text-xs text-[var(--color-text-muted)] font-mono">
                             {totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0}%
                         </span>
                     </div>
-                    <div className="h-2 bg-black/60 rounded-full overflow-hidden">
+                    <div className="h-2 bg-[var(--surface-inset)] rounded-full overflow-hidden border border-[var(--glass-border)]">
                         <div
-                            className="h-full bg-gradient-to-r from-cyan-500 via-purple-500 to-pink-500 transition-all duration-500"
-                            style={{ width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%` }}
+                            className="h-full transition-all duration-500 rounded-full"
+                            style={{
+                                width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%`,
+                                background: 'var(--gradient-brand)'
+                            }}
                         />
                     </div>
                 </div>
             )}
 
-            {/* List */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar bg-black/20">
+            {/* File List */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2 custom-scrollbar bg-black/15">
                 {batchFiles.map((file, index) => (
                     <div
                         key={index}
                         className={`
-                            flex items-center justify-between p-3 rounded-lg border transition-all
-                            ${file.status === 'translating' ? 'bg-[var(--color-primary-glow)] border-[var(--color-primary)] shadow-[0_0_10px_var(--color-primary-glow)]' :
-                                file.status === 'done' ? 'bg-green-500/10 border-green-500/30' :
-                                    file.status === 'warning' ? 'bg-yellow-500/10 border-yellow-500/30' :
-                                        file.status === 'error' ? 'bg-red-500/10 border-red-500/30' :
-                                            'bg-white/5 border-white/5 hover:bg-white/10'}
+                            flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-all
+                            ${file.status === 'translating'
+                                ? 'bg-purple-500/15 border-purple-400/50 shadow-[0_0_16px_rgba(168,85,247,0.18)]'
+                                : file.status === 'done'
+                                    ? 'bg-emerald-500/[0.08] border-emerald-500/25'
+                                    : file.status === 'warning'
+                                        ? 'bg-amber-500/[0.08] border-amber-500/25'
+                                        : file.status === 'error'
+                                            ? 'bg-rose-500/[0.09] border-rose-500/30'
+                                            : 'bg-[#090d1b]/60 border-[var(--glass-border)] hover:bg-white/[0.04]'}
                         `}
                     >
                         <div className="flex items-center gap-3 overflow-hidden">
-                            <div className={`
-                                w-8 h-8 rounded-full flex items-center justify-center shrink-0
-                                ${file.status === 'translating' ? 'text-white animate-pulse' :
-                                    file.status === 'done' ? 'text-green-400' :
-                                        file.status === 'warning' ? 'text-yellow-400' :
-                                            file.status === 'error' ? 'text-red-400' :
-                                                'text-[var(--color-text-muted)]'}
-                            `}>
-                                {file.status === 'translating' ? <Loader2 size={18} className="animate-spin" /> :
-                                    file.status === 'done' ? <CheckCircle size={18} /> :
-                                        file.status === 'warning' ? <AlertTriangle size={18} /> :
-                                            file.status === 'error' ? <AlertCircle size={18} /> :
-                                                <FileText size={18} />}
+                            <div
+                                className={`
+                                    w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border
+                                    ${file.status === 'translating'
+                                        ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                                        : file.status === 'done'
+                                            ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-400'
+                                            : file.status === 'warning'
+                                                ? 'bg-amber-500/15 border-amber-400/30 text-amber-300'
+                                                : file.status === 'error'
+                                                    ? 'bg-rose-500/15 border-rose-400/30 text-rose-400'
+                                                    : 'bg-white/[0.03] border-white/[0.08] text-[var(--color-text-muted)]'}
+                                `}
+                            >
+                                {file.status === 'translating' ? <Loader2 size={16} strokeWidth={2} className="animate-spin" aria-hidden="true" /> :
+                                    file.status === 'done' ? <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" /> :
+                                        file.status === 'warning' ? <AlertTriangle size={16} strokeWidth={2} aria-hidden="true" /> :
+                                            file.status === 'error' ? <AlertCircle size={16} strokeWidth={2} aria-hidden="true" /> :
+                                                <FileText size={16} strokeWidth={1.85} aria-hidden="true" />}
                             </div>
                             <div className="min-w-0">
-                                <p className={`text-sm font-medium truncate ${file.status === 'translating' ? 'text-white' : 'text-[var(--color-text-main)]'}`}>{file.name}</p>
-                                <p className="text-xs text-[var(--color-text-muted)] truncate font-mono">
+                                <p className={`text-xs font-semibold truncate ${file.status === 'translating' ? 'text-white' : 'text-[var(--color-text-main)]'}`}>
+                                    {file.name}
+                                </p>
+                                <p className="text-[11px] text-[var(--color-text-muted)] truncate font-mono">
                                     {file.status === 'pending' && 'Pendiente'}
                                     {file.status === 'translating' && (file.summary || 'Traduciendo...')}
                                     {file.status === 'done' && (file.summary || 'Completado')}
@@ -192,12 +279,12 @@ const BatchProgress = ({ files = [], status = 'idle', onDownloadAll, onTranslate
                         </div>
 
                         {file.status === 'done' && (
-                            <span className="text-xs text-green-400 font-mono px-2 py-1 bg-green-500/10 rounded border border-green-500/20">
+                            <span className="text-[10.5px] font-semibold text-emerald-300 font-mono px-2 py-0.5 bg-emerald-500/15 rounded-full border border-emerald-400/30 shrink-0">
                                 OK
                             </span>
                         )}
                         {file.status === 'warning' && (
-                            <span className="text-xs text-yellow-400 font-mono px-2 py-1 bg-yellow-500/10 rounded border border-yellow-500/20">
+                            <span className="text-[10.5px] font-semibold text-amber-300 font-mono px-2 py-0.5 bg-amber-500/15 rounded-full border border-amber-400/30 shrink-0">
                                 {file.retryable ? 'PENDIENTES' : 'SKIP'}
                             </span>
                         )}

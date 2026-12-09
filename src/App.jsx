@@ -3,6 +3,20 @@ import { normalizeLegacyQuestPath } from './core/processors/modpackProcessor.js'
 import { localeFor } from './core/locales.js';
 import { parseModLanguageJSON } from './core/parsers/modLanguageJSON.js';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import {
+  Download,
+  FolderSync,
+  SlidersHorizontal,
+  ShieldAlert,
+  Sparkles,
+  AlertCircle,
+  AlertTriangle,
+  Info,
+  FileCode2,
+  BookOpen,
+  ListChecks,
+  ShieldCheck
+} from 'lucide-react';
 import { createDiagnosticEvent } from './core/diagnostics/session.js';
 import { version as APP_VERSION } from '../package.json';
 import JSZip from 'jszip';
@@ -594,11 +608,62 @@ function App() {
           javaEnabled={ASM_ENABLED}
         />
 
-        <div className="workspace-toolbar glass-panel">
-          <div><strong>{batch.batchMode ? `${batch.batchFiles.length} archivos en lote` : fileHandler.files[0]?.name || 'Tu espacio de traducción'}</strong><span>{ai.smartRoutingEnabled && ai.routableConnections.length >= 2 ? `Enrutamiento inteligente (${ai.routableConnections.length} APIs listas)` : ai.selectedModel ? 'Proveedor listo' : 'Conectá un proveedor para traducir'} · {translation.isTranslating || activityStatus === 'running' ? 'Traduciendo' : activityStatus === 'paused' ? 'En pausa' : 'Listo'}</span></div>
-          <div className="workspace-actions">
-            {(batch.batchMode || fileHandler.filesInJar.length > 0) && <><input ref={importRef} className="sr-only" type="file" accept=".jar,.zip,.mrpack,.json" multiple onChange={event => fileHandler.handleFile(event, batch.setBatchMode, batch.setBatchFiles)} /><button type="button" onClick={() => importRef.current?.click()}>Cambiar archivos</button></>}
-            {(translation.translation || Object.keys(translation.translationsMap).length > 0) && <Button variant="secondary" onClick={handleDownload}>⬇️ Descargar Traducción ({Object.keys(translation.translationsMap).length || 1})</Button>}
+        <div className="workspace-toolbar section-strip glass-panel">
+          <div className="section-strip-head">
+            <div className="section-strip-lead">
+              <img
+                src={fileHandler.isModpack ? '/assets/icon-quests.png' : '/assets/icon-json.png'}
+                alt=""
+                aria-hidden="true"
+                width={28}
+                height={28}
+                draggable={false}
+                className="section-strip-icon"
+              />
+              <div className="section-strip-text">
+                <strong>
+                  {batch.batchMode
+                    ? `${batch.batchFiles.length} archivos en lote`
+                    : fileHandler.files[0]?.name || 'Tu espacio de traducción'}
+                </strong>
+                <span className="section-strip-subtitle">
+                  {ai.smartRoutingEnabled && ai.routableConnections.length >= 2
+                    ? `Enrutamiento inteligente (${ai.routableConnections.length} APIs listas)`
+                    : ai.selectedModel
+                      ? 'Proveedor listo'
+                      : 'Conectá un proveedor para traducir'}{' '}
+                  ·{' '}
+                  {translation.isTranslating || activityStatus === 'running'
+                    ? 'Traduciendo'
+                    : activityStatus === 'paused'
+                      ? 'En pausa'
+                      : 'Listo'}
+                </span>
+              </div>
+            </div>
+            <div className="workspace-actions">
+              {(batch.batchMode || fileHandler.filesInJar.length > 0) && (
+                <>
+                  <input
+                    ref={importRef}
+                    className="sr-only"
+                    type="file"
+                    accept=".jar,.zip,.mrpack,.json"
+                    multiple
+                    onChange={event => fileHandler.handleFile(event, batch.setBatchMode, batch.setBatchFiles)}
+                  />
+                  <button type="button" onClick={() => importRef.current?.click()}>
+                    <FolderSync size={14} strokeWidth={1.75} aria-hidden="true" />
+                    Cambiar archivos
+                  </button>
+                </>
+              )}
+              {(translation.translation || Object.keys(translation.translationsMap).length > 0) && (
+                <Button variant="secondary" onClick={handleDownload} className="!py-1.5 !px-3.5 text-xs">
+                  <Download size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Descargar Traducción ({Object.keys(translation.translationsMap).length || 1})
+                </Button>
+              )}
             {!batch.batchMode && !json5Quests && fileHandler.isModpack && fileHandler.questSource && Object.keys(translation.translationsMap).length > 0 && <PrismPreparation
               key={`${targetLang}:${fileHandler.questSource.path}:${translation.translationsRevision}`}
               getMapping={() => generateMappingJson(translation.translationsMap, targetLang, {}, { [fileHandler.questSource.path]: fileHandler.questSource.content })}
@@ -619,21 +684,22 @@ function App() {
               disabled={batch.batchStatus !== 'idle'}
               log={log}
             />}
-            <details ref={optionsRef} className="workspace-options"><summary>Opciones avanzadas</summary><div className="workspace-options-content">
+            <details ref={optionsRef} className="workspace-options"><summary><SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />Opciones avanzadas</summary><div className="workspace-options-content">
               <TranslationMemoryControls enabled={memoryEnabled} onChange={changeMemoryEnabled} busy={translation.isTranslating || batch.batchStatus === 'running' || batch.batchStatus === 'paused'} />
               <GameTextInspector targetLang={targetLang} disabled={translation.isTranslating || batch.batchStatus === 'running' || batch.batchStatus === 'paused'} onTranslate={translateInspector} onStop={translation.handleStopTranslation} />
               <ExportOptions batchMode={batch.batchMode} standalone={fileHandler.isStandaloneJSON} modpack={fileHandler.isModpack} modernQuests={Boolean(fileHandler.langFileMap)} json5Quests={json5Quests} fileName={fileHandler.files[0]?.name} mode={exportMode} onChange={setExportMode} />
               {!batch.batchMode && !fileHandler.isStandaloneJSON && !fileHandler.isModpack && !fileHandler.files[0]?.name.endsWith('.jar') && fileHandler.files.length === 1 && <label>Versión de Minecraft del paquete individual<select aria-label="Versión de Minecraft del paquete individual" value={batch.minecraftVersion} onChange={event => { manualVersionSource.current = fileHandler.files[0]; batch.setMinecraftVersion(event.target.value); }}><option value="" disabled>Elegí la versión de destino</option>{Object.keys(RESOURCE_FORMATS).map(version => <option key={version} value={version}>{version}</option>)}</select></label>}
               {ASM_ENABLED && <label className="flex gap-2 items-center"><input id="hardcodedMode" type="checkbox" checked={fileHandler.hardcodedMode} onChange={event => fileHandler.setHardcodedMode(event.target.checked)} />Buscar textos dentro del código (experimental)</label>}
               <label className="flex gap-2 items-center"><input aria-label="Cambio inteligente entre proveedores" type="checkbox" checked={ai.smartRoutingEnabled} onChange={event => ai.setSmartRoutingEnabled(event.target.checked)} />Cambio inteligente entre APIs y modelos ({ai.routableConnections.length >= 2 ? `${ai.routableConnections.length} activas` : 'conectá 2+ APIs'})</label>
-              {ai.routableConnections.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{ai.routableConnections.map(route => <button key={route.provider} type="button" onClick={() => ai.disconnectProvider(route.provider)} title={`Desconectar ${route.provider}`}>{route.provider}: {route.model} ×</button>)}</div>}
+              {ai.routableConnections.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{ai.routableConnections.map(route => <button key={route.provider} type="button" className="route-chip" onClick={() => ai.disconnectProvider(route.provider)} title={`Desconectar ${route.provider}`}>{route.provider}: {route.model} ×</button>)}</div>}
               <label className="flex gap-2 items-center"><input aria-label="Ritmo automático según proveedor" type="checkbox" checked={fileHandler.autoRateLimit} onChange={event => fileHandler.setAutoRateLimit(event.target.checked)} />Ritmo automático ({getProviderRateProfile(ai.provider, ai.selectedModel).label})</label>
               <label>Espera entre archivos: {fileHandler.autoRateLimit ? 'automática' : `${(fileHandler.translationDelay / 1000).toFixed(1)} s`}<input aria-label="Espera entre archivos" type="range" min="0" max="10000" step="250" value={fileHandler.translationDelay} onChange={event => { fileHandler.setAutoRateLimit(false); fileHandler.setTranslationDelay(Number(event.target.value)); }} /></label>
-              {Object.keys(translation.translationsMap).length > 0 && <Button variant="danger" onClick={handleEmergencyDownload}>🚨 Emergencia ({Object.keys(translation.translationsMap).length})</Button>}
+              {Object.keys(translation.translationsMap).length > 0 && <Button variant="danger" onClick={handleEmergencyDownload} className="w-full"><ShieldAlert size={15} strokeWidth={1.75} aria-hidden="true" />Emergencia ({Object.keys(translation.translationsMap).length})</Button>}
             </div></details>
+            </div>
           </div>
         </div>
-        {!diagnosticsOpen && latestNotice && <div className={`workspace-notice notice-${latestNotice.type}`} role="status">{latestNotice.msg}</div>}
+        {!diagnosticsOpen && latestNotice && <div className={`workspace-notice notice-${latestNotice.type}`} role="status">{latestNotice.type === 'error' ? <AlertCircle size={15} strokeWidth={1.9} className="shrink-0" aria-hidden="true" /> : <AlertTriangle size={15} strokeWidth={1.9} className="shrink-0" aria-hidden="true" />}<span>{latestNotice.msg}</span></div>}
         <ContentAnalysis report={fileHandler.contentReport} status={fileHandler.contentAnalysisStatus} onAnalyze={fileHandler.analyzeContent} />
         {/* Main Content */}
         {ai.provider === 'hymt2' && <HyMT2Summary reports={translation.hyMT2Reports} />}
@@ -654,8 +720,8 @@ function App() {
 
           {/* Center - Main Editor Area */}
           <div className="workspace-content">
-            {json5Quests && <p className="workspace-notice" role="note">Misiones JSON5: descargá los archivos de idioma y copiá su carpeta config a la instancia con Minecraft cerrado.</p>}
-            {guideMEPath(fileHandler.currentPath || '') && <p className="workspace-notice" role="note">GuideME: se traducen párrafos, enlaces y tablas. Los títulos, recetas y códigos se conservan para mantener la navegación.</p>}
+            {json5Quests && <p className="workspace-notice" role="note"><Info size={15} strokeWidth={1.9} className="shrink-0" aria-hidden="true" />Misiones JSON5: descargá los archivos de idioma y copiá su carpeta config a la instancia con Minecraft cerrado.</p>}
+            {guideMEPath(fileHandler.currentPath || '') && <p className="workspace-notice" role="note"><Info size={15} strokeWidth={1.9} className="shrink-0" aria-hidden="true" />GuideME: se traducen párrafos, enlaces y tablas. Los títulos, recetas y códigos se conservan para mantener la navegación.</p>}
             {/* Translation Progress (shown when translating or has progress) */}
             {(translation.isTranslating || translation.timing.status !== 'idle' || Object.values(visibleFileStatuses).some(s => s === 'translated' || s === 'skipped' || s === 'error')) && !batch.batchMode && !isInspecting && (
               <TranslationProgress
@@ -709,7 +775,7 @@ function App() {
                 />
               ) : (
                 <div className="workspace-empty">
-                  <span className="workspace-eyebrow">TRADUCÍ TU PRÓXIMO MOD</span>
+                  <span className="workspace-eyebrow"><Sparkles size={11} strokeWidth={2} aria-hidden="true" />TRADUCÍ TU PRÓXIMO MOD</span>
                   <h2>Del archivo original a tu idioma.</h2>
                   <p>Importá un mod o un paquete. Elegí el proveedor, traducí y exportá desde un mismo lugar.</p>
                   <FileUploader
@@ -719,6 +785,36 @@ function App() {
                     title="Subí un mod, un modpack o un JSON de idioma"
                     subtitle="JAR, ZIP, MRPACK o JSON. Para misiones JSON5, seleccioná la carpeta del modpack o un ZIP."
                   />
+                  <div className="workspace-capabilities" aria-label="Formatos compatibles">
+                    <div className="capability-pill">
+                      <FileCode2 size={20} strokeWidth={1.75} className="text-purple-400 shrink-0" aria-hidden="true" />
+                      <div>
+                        <strong>Mods y packs</strong>
+                        <span>JAR, ZIP y JSON</span>
+                      </div>
+                    </div>
+                    <div className="capability-pill">
+                      <BookOpen size={20} strokeWidth={1.75} className="text-indigo-300 shrink-0" aria-hidden="true" />
+                      <div>
+                        <strong>Libros y guías</strong>
+                        <span>Patchouli y GuideME</span>
+                      </div>
+                    </div>
+                    <div className="capability-pill">
+                      <ListChecks size={20} strokeWidth={1.75} className="text-cyan-300 shrink-0" aria-hidden="true" />
+                      <div>
+                        <strong>Misiones FTB</strong>
+                        <span>SNBT y JSON5</span>
+                      </div>
+                    </div>
+                    <div className="capability-pill">
+                      <ShieldCheck size={20} strokeWidth={1.75} className="text-cyan-400 shrink-0" aria-hidden="true" />
+                      <div>
+                        <strong>Listo para Prism</strong>
+                        <span>Respaldo guiado</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </Card>

@@ -2,13 +2,31 @@ import React from 'react';
 
 const Background = () => {
   return (
-    <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
-      {/* Static gradients keep the ambient lighting steady without animated blur layers. */}
-      <div className="absolute inset-0" style={{ backgroundImage: 'radial-gradient(ellipse at top left, hsla(var(--hue-primary), 80%, 60%, 0.1), transparent 55%), radial-gradient(ellipse at bottom right, hsla(var(--hue-secondary), 80%, 60%, 0.1), transparent 55%)' }}></div>
+    <div className="obsidian-bg fixed inset-0 -z-10 overflow-hidden pointer-events-none" aria-hidden="true">
+      {/* Static obsidian ambient glow — zero animated blur layers for crisp performance */}
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundImage: [
+            'radial-gradient(ellipse 60% 50% at 12% 8%, rgba(168, 85, 247, 0.14), transparent 62%)',
+            'radial-gradient(ellipse 55% 48% at 88% 92%, rgba(34, 211, 238, 0.12), transparent 60%)',
+            'radial-gradient(ellipse 40% 35% at 50% 45%, rgba(99, 102, 241, 0.05), transparent 70%)'
+          ].join(', ')
+        }}
+      />
 
-      {/* Grid Pattern Overlay */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] opacity-30"></div>
-    </div >
+      {/* Subtle architectural voxel grid fading softly toward the edges */}
+      <div
+        className="absolute inset-0 opacity-35"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(148, 163, 210, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 210, 0.06) 1px, transparent 1px)',
+          backgroundSize: '28px 28px',
+          maskImage: 'radial-gradient(ellipse 80% 70% at 50% 42%, #000 25%, transparent 100%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 80% 70% at 50% 42%, #000 25%, transparent 100%)'
+        }}
+      />
+    </div>
   );
 };
 

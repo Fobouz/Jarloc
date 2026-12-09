@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Terminal, ChevronRight, ChevronDown, Download, Trash2 } from 'lucide-react';
 import { buildDiagnosticReport, sanitizeDiagnosticMessage } from '../core/diagnostics/session';
+
+const TYPE_STYLES = {
+    error: 'text-rose-400',
+    warning: 'text-amber-300',
+    success: 'text-emerald-400',
+    debug: 'text-slate-400',
+    info: 'text-cyan-300'
+};
 
 const LogConsole = ({ logs = [], context = {}, onClear, onOpenChange, className = '' }) => {
     const listRef = useRef(null);
@@ -31,40 +40,75 @@ const LogConsole = ({ logs = [], context = {}, onClear, onOpenChange, className 
     };
 
     return (
-        <details className={`diagnostic-console ${className}`} onToggle={event => {
-            const nextOpen = event.currentTarget.open;
-            setOpen(nextOpen);
-            onOpenChange?.(nextOpen);
-        }}>
-            <summary className="diagnostic-panel cursor-pointer list-none px-3 py-2 text-sm" aria-label="Diagnóstico">
-                Diagnóstico <span aria-label={`${errors} errores, ${warnings} advertencias`}>(E {errors} · A {warnings})</span>
+        <details
+            className={`diagnostic-console ${className}`}
+            onToggle={event => {
+                const nextOpen = event.currentTarget.open;
+                setOpen(nextOpen);
+                onOpenChange?.(nextOpen);
+            }}
+        >
+            <summary className="diagnostic-panel cursor-pointer list-none px-3 py-2 text-xs" aria-label="Diagnóstico">
+                {open
+                    ? <ChevronDown size={14} strokeWidth={2} className="text-cyan-300 shrink-0" aria-hidden="true" />
+                    : <ChevronRight size={14} strokeWidth={2} className="text-slate-400 shrink-0" aria-hidden="true" />}
+                <Terminal size={13} strokeWidth={1.9} className="text-purple-300 shrink-0" aria-hidden="true" />
+                Diagnóstico
+                <span aria-label={`${errors} errores, ${warnings} advertencias`} className="tabular-nums">
+                    (E {errors} · A {warnings})
+                </span>
             </summary>
-            {open && <div className="diagnostic-context">{context.provider || 'Sin proveedor'} · {context.model || 'Sin modelo'} · {context.language || 'Sin idioma'} · {context.status || 'idle'} · {typeof context.tokens === 'number' ? `${context.tokens} tokens locales reportados` : 'Consumo no disponible'}</div>}
+            {open && (
+                <div className="diagnostic-context">
+                    {context.provider || 'Sin proveedor'} · {context.model || 'Sin modelo'} · {context.language || 'Sin idioma'} · {context.status || 'idle'} · {typeof context.tokens === 'number' ? `${context.tokens} tokens locales reportados` : 'Consumo no disponible'}
+                </div>
+            )}
             <div className="diagnostic-toolbar flex flex-wrap items-center gap-2 p-2">
-                <label>Filtrar
+                <label>
+                    Filtrar
                     <select aria-label="Filtrar diagnósticos" value={filter} onChange={event => setFilter(event.target.value)}>
-                        <option value="all">Todos</option><option value="error">Error</option>
-                        <option value="warning">Advertencia</option><option value="debug">Debug</option>
+                        <option value="all">Todos</option>
+                        <option value="error">Error</option>
+                        <option value="warning">Advertencia</option>
+                        <option value="debug">Debug</option>
                     </select>
                 </label>
-                <label>Buscar
+                <label>
+                    Buscar
                     <input aria-label="Buscar diagnósticos" value={query} onChange={event => setQuery(event.target.value)} />
                 </label>
-                <label><input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} /> Seguir actividad</label>
-                <button type="button" onClick={exportReport}>Exportar JSON</button>
-                {onClear && <button type="button" onClick={onClear}>Limpiar</button>}
+                <label className="cursor-pointer">
+                    <input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} className="accent-purple-500" />
+                    Seguir actividad
+                </label>
+                <button type="button" onClick={exportReport}>
+                    <Download size={12} strokeWidth={1.9} className="text-cyan-300" aria-hidden="true" />
+                    Exportar JSON
+                </button>
+                {onClear && (
+                    <button type="button" onClick={onClear}>
+                        <Trash2 size={12} strokeWidth={1.9} className="text-rose-300" aria-hidden="true" />
+                        Limpiar
+                    </button>
+                )}
             </div>
-            {open && <div ref={listRef} className="diagnostic-entries max-h-72 overflow-auto" aria-live="polite">
-                {logs.length === 0 && <p>Sin eventos de diagnóstico.</p>}
-                {logs.length > 0 && visibleRows.size === 0 && <p>No hay eventos que coincidan con estos filtros.</p>}
-                {logs.map((log, index) => {
-                    const message = sanitizeDiagnosticMessage(log.msg);
-                    const visible = visibleRows.has(index);
-                    return <div key={log.id ?? `${log.at}-${index}`} hidden={!visible}>
-                        <time dateTime={log.at}>{log.time}</time> <strong>{log.type}</strong> {message}
-                    </div>;
-                })}
-            </div>}
+            {open && (
+                <div ref={listRef} className="diagnostic-entries max-h-72 overflow-auto custom-scrollbar" aria-live="polite">
+                    {logs.length === 0 && <p className="text-slate-400">Sin eventos de diagnóstico.</p>}
+                    {logs.length > 0 && visibleRows.size === 0 && <p className="text-slate-400">No hay eventos que coincidan con estos filtros.</p>}
+                    {logs.map((log, index) => {
+                        const message = sanitizeDiagnosticMessage(log.msg);
+                        const visible = visibleRows.has(index);
+                        return (
+                            <div key={log.id ?? `${log.at}-${index}`} hidden={!visible} className="py-0.5">
+                                <time dateTime={log.at} className="text-slate-500">{log.time}</time>{' '}
+                                <strong className={`uppercase text-[11px] ${TYPE_STYLES[log.type] || 'text-slate-300'}`}>{log.type}</strong>{' '}
+                                <span className="text-slate-200">{message}</span>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
         </details>
     );
 };

@@ -103,7 +103,7 @@ export async function verifyBetaBuild(rootDir = defaultRoot, { writeManifest = t
                 continue;
             }
             assert.ok(entry.isFile(), `Unexpected entry: ${relative}`);
-            assert.ok(allowedRoot.has(relative) || /^assets\/[^/]+\.(?:js|css)$/.test(relative) || (prefix === 'jarloc/' && allowedClient.has(entry.name)), `Unexpected beta file: ${relative}`);
+            assert.ok(allowedRoot.has(relative) || /^assets\/[^/]+\.(?:js|css|png|webp|jpg)$/.test(relative) || (prefix === 'jarloc/' && allowedClient.has(entry.name)), `Unexpected beta file: ${relative}`);
             if (relative === 'beta-manifest.json') continue;
             const bytes = await readFile(path.join(directory, entry.name));
             if (/\.(?:html|js|css|md|txt)$/.test(relative)) {

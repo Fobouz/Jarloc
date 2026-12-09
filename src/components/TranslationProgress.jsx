@@ -1,8 +1,8 @@
 import React from 'react';
-import { Clock, Zap, CheckCircle, XCircle, SkipForward, FileText, Loader2 } from 'lucide-react';
+import { Clock, Zap, CheckCircle2, XCircle, SkipForward, FileText, Loader2, Save } from 'lucide-react';
 
 /**
- * TranslationProgress - Professional progress bar with detailed statistics
+ * TranslationProgress - Obsidian Glass progress panel with live metrics
  */
 const TranslationProgress = ({
     isTranslating,
@@ -25,7 +25,6 @@ const TranslationProgress = ({
     const speed = (timing?.speed || 0).toFixed(1);
     const statusLabel = timing?.status === 'cancelled' ? 'Cancelado' : timing?.status === 'paused' ? 'En pausa' : isTranslating ? 'Traduciendo...' : 'Finalizado';
 
-    // Format time as MM:SS
     const formatTime = (seconds) => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
@@ -35,64 +34,65 @@ const TranslationProgress = ({
     if (!isTranslating && processed === 0 && (!timing || timing.status === 'idle')) return null;
 
     return (
-        <div className="translation-progress glass-panel p-4 space-y-4">
+        <div className="translation-progress glass-panel p-4 space-y-3.5">
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-3">
-                    <h3 className="text-lg font-bold text-gradient flex items-center gap-2">
+                    <h3 className="text-base font-bold text-gradient flex items-center gap-2">
                         {isTranslating ? (
-                            <Loader2 size={20} className="animate-spin text-[var(--color-primary)]" />
+                            <Loader2 size={18} strokeWidth={2} className="animate-spin text-purple-400" aria-hidden="true" />
                         ) : (
-                            timing?.status === 'cancelled' ? <XCircle size={20} /> : <CheckCircle size={20} className="text-green-400" />
+                            timing?.status === 'cancelled'
+                                ? <XCircle size={18} strokeWidth={2} className="text-rose-400" aria-hidden="true" />
+                                : <CheckCircle2 size={18} strokeWidth={2} className="text-emerald-400" aria-hidden="true" />
                         )}
                         {statusLabel}
                     </h3>
 
                     {isTranslating && onEmergencyDownload && (
                         <button
+                            type="button"
                             onClick={onEmergencyDownload}
                             title="Descargar ZIP Parcial (Guardar Progreso)"
-                            className="bg-black/40 hover:bg-[var(--color-primary)]/20 text-[var(--color-text-muted)] hover:text-white border border-[var(--glass-border)] rounded px-3 py-1 text-xs font-bold transition-colors flex items-center gap-1"
+                            className="bg-white/[0.04] hover:bg-purple-500/15 text-slate-200 hover:text-white border border-[var(--glass-border-strong)] rounded-lg px-2.5 py-1 text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                            💾 Guardar Progreso
+                            <Save size={13} strokeWidth={1.9} className="text-cyan-300" aria-hidden="true" />
+                            Guardar Progreso
                         </button>
                     )}
                 </div>
 
-                <span className="text-2xl font-mono font-bold text-[var(--color-primary)]">
+                <span className="text-xl font-mono font-bold tabular-nums text-gradient">
                     {progress.toFixed(0)}%
                 </span>
             </div>
 
             {/* Progress Bar */}
-            <div className="relative h-4 bg-black/30 rounded-full overflow-hidden border border-[var(--glass-border)]">
-                {/* Animated stripe pattern */}
+            <div className="relative h-3 bg-[var(--surface-inset)] rounded-full overflow-hidden border border-[var(--glass-border)]">
                 <div
                     className="absolute inset-0 opacity-20"
                     style={{
-                        backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,255,255,0.1) 10px, rgba(255,255,255,0.1) 20px)',
+                        backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,255,255,0.12) 10px, rgba(255,255,255,0.12) 20px)',
                         backgroundSize: '28.28px 28.28px',
                         animation: isTranslating ? 'progress-stripe 1s linear infinite' : 'none'
                     }}
                 />
-                {/* Progress fill */}
                 <div
-                    className="h-full transition-all duration-500 ease-out relative"
+                    className="h-full transition-all duration-500 ease-out relative rounded-full"
                     style={{
                         width: `${progress}%`,
-                        background: 'linear-gradient(90deg, var(--color-primary), var(--color-secondary))',
-                        boxShadow: '0 0 20px var(--color-primary-glow)'
+                        background: 'var(--gradient-brand)',
+                        boxShadow: '0 0 18px rgba(168, 85, 247, 0.45)'
                     }}
                 >
-                    {/* Glow effect at end */}
-                    <div className="absolute right-0 top-0 bottom-0 w-4 bg-gradient-to-r from-transparent to-white/30" />
+                    <div className="absolute right-0 top-0 bottom-0 w-4 bg-gradient-to-r from-transparent to-white/35" />
                 </div>
             </div>
 
             {/* Current File */}
             {isTranslating && currentFile && (
-                <div className="flex items-center gap-2 text-sm bg-black/20 p-2 rounded-lg border border-[var(--glass-border)]">
-                    <FileText size={16} className="text-[var(--color-secondary)] shrink-0" />
+                <div className="flex items-center gap-2 text-xs bg-[var(--surface-inset)] px-3 py-2 rounded-lg border border-[var(--glass-border)]">
+                    <FileText size={14} strokeWidth={1.9} className="text-cyan-300 shrink-0" aria-hidden="true" />
                     <span className="text-[var(--color-text-muted)]">Archivo actual:</span>
                     <span className="text-[var(--color-text-main)] font-mono truncate">
                         {currentFile.split('/').pop()}
@@ -101,53 +101,49 @@ const TranslationProgress = ({
             )}
 
             {/* Stats Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {/* Translated */}
-                <div className="flex items-center gap-2 bg-green-500/10 p-2 rounded-lg border border-green-500/20">
-                    <CheckCircle size={18} className="text-green-400 shrink-0" />
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 tabular-nums">
+                <div className="flex items-center gap-2.5 bg-emerald-500/10 px-3 py-2 rounded-xl border border-emerald-500/20">
+                    <CheckCircle2 size={16} strokeWidth={1.9} className="text-emerald-400 shrink-0" aria-hidden="true" />
                     <div>
-                        <p className="text-xs text-[var(--color-text-muted)]">Traducidos</p>
-                        <p className="text-lg font-bold text-green-400">{translated}</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">Traducidos</p>
+                        <p className="text-base font-bold text-emerald-300">{translated}</p>
                     </div>
                 </div>
 
-                {/* Skipped */}
-                <div className="flex items-center gap-2 bg-yellow-500/10 p-2 rounded-lg border border-yellow-500/20">
-                    <SkipForward size={18} className="text-yellow-400 shrink-0" />
+                <div className="flex items-center gap-2.5 bg-amber-500/10 px-3 py-2 rounded-xl border border-amber-500/20">
+                    <SkipForward size={16} strokeWidth={1.9} className="text-amber-400 shrink-0" aria-hidden="true" />
                     <div>
-                        <p className="text-xs text-[var(--color-text-muted)]">Saltados</p>
-                        <p className="text-lg font-bold text-yellow-400">{skipped}</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">Saltados</p>
+                        <p className="text-base font-bold text-amber-300">{skipped}</p>
                     </div>
                 </div>
 
-                {/* Errors */}
-                <div className="flex items-center gap-2 bg-red-500/10 p-2 rounded-lg border border-red-500/20">
-                    <XCircle size={18} className="text-red-400 shrink-0" />
+                <div className="flex items-center gap-2.5 bg-rose-500/10 px-3 py-2 rounded-xl border border-rose-500/20">
+                    <XCircle size={16} strokeWidth={1.9} className="text-rose-400 shrink-0" aria-hidden="true" />
                     <div>
-                        <p className="text-xs text-[var(--color-text-muted)]">Errores</p>
-                        <p className="text-lg font-bold text-red-400">{errors}</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">Errores</p>
+                        <p className="text-base font-bold text-rose-300">{errors}</p>
                     </div>
                 </div>
 
-                {/* Speed */}
-                <div className="flex items-center gap-2 bg-[var(--color-primary)]/10 p-2 rounded-lg border border-[var(--color-primary)]/20">
-                    <Zap size={18} className="text-[var(--color-primary)] shrink-0" />
+                <div className="flex items-center gap-2.5 bg-purple-500/10 px-3 py-2 rounded-xl border border-purple-500/25">
+                    <Zap size={16} strokeWidth={1.9} className="text-purple-300 shrink-0" aria-hidden="true" />
                     <div>
-                        <p className="text-xs text-[var(--color-text-muted)]">Velocidad</p>
-                        <p className="text-lg font-bold text-[var(--color-primary)]">{speed}/min</p>
+                        <p className="text-[11px] text-[var(--color-text-muted)]">Velocidad</p>
+                        <p className="text-base font-bold text-purple-200">{speed}/min</p>
                     </div>
                 </div>
             </div>
 
             {/* Time Info */}
-            <div className="flex items-center justify-between text-sm border-t border-[var(--glass-border)] pt-3">
-                <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
-                    <Clock size={16} />
+            <div className="flex items-center justify-between text-xs border-t border-[var(--glass-border)] pt-2.5 tabular-nums">
+                <div className="flex items-center gap-1.5 text-[var(--color-text-muted)]">
+                    <Clock size={14} strokeWidth={1.85} aria-hidden="true" />
                     <span>Tiempo: <span className="font-mono text-[var(--color-text-main)]">{formatTime(elapsed)}</span></span>
                 </div>
                 {isTranslating && eta > 0 && (
                     <div className="text-[var(--color-text-muted)]">
-                        Restante: <span className="font-mono text-[var(--color-secondary)]">~{formatTime(eta)}</span>
+                        Restante: <span className="font-mono text-cyan-300">~{formatTime(eta)}</span>
                     </div>
                 )}
                 <div className="text-[var(--color-text-muted)]">
