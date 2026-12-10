@@ -3,7 +3,7 @@
   <h1>JarLoc Core</h1>
   <p>
     <strong>Traductor web para mods, libros y misiones de Minecraft.</strong><br />
-    Procesamiento local en el navegador · BYOK (Gemini, Groq, DeepSeek, OpenRouter gratis y servidores locales) · Open Source (MPL-2.0 / MIT)
+    Procesamiento de archivos en el navegador · BYOK (Gemini, Groq, DeepSeek, OpenRouter gratis y servidores locales) · Open Source (MPL-2.0 / MIT)
   </p>
   <p>
     <a href="https://jarloc.vercel.app/"><strong>Probar beta en Vercel</strong></a> ·
@@ -29,7 +29,7 @@
 
 ## Qué incluye JarLoc
 
-- **100 % local en tu navegador (BYOK):** abre, inspecciona y reempaqueta archivos localmente sin backend ni cuentas. Únicamente los textos seleccionados se envían al proveedor de IA que elegís (**Gemini**, **Groq**, **DeepSeek**, **OpenRouter** restringido en código a modelos gratuitos o un servidor local como **Hy-MT2** experimental).
+- **Procesamiento de archivos en el navegador (BYOK):** los archivos se procesan en el navegador, sin backend ni cuentas. Si elegís un proveedor externo (**Gemini**, **Groq**, **DeepSeek** u **OpenRouter** restringido en código a modelos gratuitos), solo se le envían los textos seleccionados para traducir; también admite servidores locales como **Hy-MT2** experimental.
 - **Formatos del ecosistema Minecraft:**
   - **Mods y packs:** `.jar`, `.zip`, `.mrpack` y archivos de idioma `.json` / `.lang` independientes.
   - **Libros y guías:** **Patchouli** y **GuideME** (conservando títulos técnicos, recetas y marcado).
@@ -118,7 +118,7 @@ JarLoc no está afiliado a Mojang ni a Microsoft. Al reportar errores en [Issues
 
 **JarLoc Core** (`1.2` public beta — [live demo](https://jarloc.vercel.app/)) is a browser-based tool for translating Minecraft mod language files, supported books (**Patchouli**, **GuideME**), and **FTB Quests** (SNBT / JSON5) using BYOK AI providers (**Gemini**, **Groq**, **DeepSeek**, free **OpenRouter** models, or a user-hosted experimental **Hy-MT2** server). Always back up your modpack and test in an isolated instance.
 
-- **Key capabilities:** Local browser processing, strict placeholder/format integrity checks, multi-API smart routing & failover, persistent IndexedDB batch checkpoints, translation memory, read-only modpack content inspection, and guided Prism Launcher installation with backups.
+- **Key capabilities:** In-browser file processing, strict placeholder/format integrity checks, multi-API smart routing & failover, persistent IndexedDB batch checkpoints, translation memory, read-only modpack content inspection, and guided Prism Launcher installation with backups.
 - **Run & verify locally (Node.js 24):** `npm ci && npm test && npm run lint && npm run build:beta && npm run verify:beta && npm run preview`
-- **Privacy:** Files are processed locally in your browser; only selected strings are sent to your chosen AI provider. API keys remain session-only by default unless you opt in to browser storage. See [PRIVACY.md](PRIVACY.md).
+- **Privacy:** Files are processed in your browser; if you use an external provider, only the selected texts to translate are sent to it. API keys remain session-only by default unless you opt in to browser storage. See [PRIVACY.md](PRIVACY.md).
 - **Licenses:** Web app code is under **MPL-2.0** ([LICENSING.md](LICENSING.md)); Minecraft client mods are **MIT**; third-party notices live in `THIRD_PARTY_NOTICES.txt`, `licenses/npm-runtime.json`, and [COMPONENTS.md](COMPONENTS.md).
