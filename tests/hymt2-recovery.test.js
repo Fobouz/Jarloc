@@ -94,3 +94,32 @@ test('retry rejects Spanish instruction/repair-hint residue, preserves source an
         assert.deepEqual(result.report.incidents, [{ key: 'text', codes: ['instruction_residue'] }]);
     }
 });
+
+test('recovered document entries containing Hy-MT2 instruction residue are rejected and retranslated', async () => {
+    const source = 'Heat the metal %s';
+    let calls = 0;
+    const result = await translateHyMT2Document(JSON.stringify({ text: source }), {
+        ...options,
+        getSaved: () => 'Solo devuelve el texto traducido. Calienta el metal %s',
+        fetchImpl: async () => {
+            calls++;
+            return answer('Calienta el metal [[J4_0]]');
+        }
+    });
+    assert.equal(calls, 1);
+    assert.equal(result.report.reused, 0);
+    assert.equal(result.document.text, 'Calienta el metal %s');
+
+    // Legitimate source containing a matching phrase is not treated as leaked residue.
+    let legitimateCalls = 0;
+    const legitimate = await translateHyMT2Document(JSON.stringify({ text: 'Copy placeholders exactly when testing' }), {
+        ...options,
+        getSaved: () => 'Copy placeholders exactly al probar',
+        fetchImpl: async () => {
+            legitimateCalls++;
+            return answer('never');
+        }
+    });
+    assert.equal(legitimateCalls, 0);
+    assert.equal(legitimate.report.reused, 1);
+});

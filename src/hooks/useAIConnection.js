@@ -62,19 +62,47 @@ export const useAIConnection = (log) => {
     const [selectedModel, setSelectedModelState] = useState('');
     const [connectionStatus, setConnectionStatus] = useState('idle');
     const [connectedProviders, setConnectedProviders] = useState({});
-    const [smartRoutingEnabled, setSmartRoutingEnabled] = useState(true);
+    const [modelFailoverEnabled, setModelFailoverEnabledState] = useState(true);
+    const [crossProviderRoutingEnabled, setCrossProviderRoutingEnabledState] = useState(false);
+    const [strictLocalMode, setStrictLocalModeState] = useState(false);
     const generationRef = useRef(0);
     const activeControllerRef = useRef(null);
     const providerRef = useRef(provider);
     const apiKeysRef = useRef(apiKeys);
     const selectedModelRef = useRef(selectedModel);
     const connectedProvidersRef = useRef(connectedProviders);
+    const modelFailoverEnabledRef = useRef(modelFailoverEnabled);
+    const crossProviderRoutingEnabledRef = useRef(crossProviderRoutingEnabled);
+    const strictLocalModeRef = useRef(strictLocalMode);
 
     // Runtime consumers read current values from refs without waiting for effects.
     providerRef.current = provider;
     apiKeysRef.current = apiKeys;
     selectedModelRef.current = selectedModel;
     connectedProvidersRef.current = connectedProviders;
+    modelFailoverEnabledRef.current = modelFailoverEnabled;
+    crossProviderRoutingEnabledRef.current = crossProviderRoutingEnabled;
+    strictLocalModeRef.current = strictLocalMode;
+
+    const setModelFailoverEnabled = (enabled) => {
+        const next = Boolean(enabled);
+        modelFailoverEnabledRef.current = next;
+        setModelFailoverEnabledState(next);
+    };
+    const setCrossProviderRoutingEnabled = (enabled) => {
+        const next = Boolean(enabled) && !strictLocalModeRef.current;
+        crossProviderRoutingEnabledRef.current = next;
+        setCrossProviderRoutingEnabledState(next);
+    };
+    const setStrictLocalMode = (enabled) => {
+        const next = Boolean(enabled);
+        strictLocalModeRef.current = next;
+        setStrictLocalModeState(next);
+        if (next) {
+            crossProviderRoutingEnabledRef.current = false;
+            setCrossProviderRoutingEnabledState(false);
+        }
+    };
 
     const setSelectedModel = (model) => {
         selectedModelRef.current = model;
@@ -266,7 +294,11 @@ export const useAIConnection = (log) => {
         selectedModel, setSelectedModel,
         connectionStatus, setConnectionStatus,
         connectedProviders, routableConnections, routableConnectionsRef,
-        smartRoutingEnabled, setSmartRoutingEnabled,
+        modelFailoverEnabled, setModelFailoverEnabled, modelFailoverEnabledRef,
+        crossProviderRoutingEnabled, setCrossProviderRoutingEnabled, crossProviderRoutingEnabledRef,
+        strictLocalMode, setStrictLocalMode, strictLocalModeRef,
+        smartRoutingEnabled: crossProviderRoutingEnabled,
+        setSmartRoutingEnabled: setCrossProviderRoutingEnabled,
         disconnectProvider,
         handleApiKeyChange,
         rememberKey: Boolean(rememberedKeys[provider]), setRememberKey,

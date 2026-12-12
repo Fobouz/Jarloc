@@ -80,6 +80,17 @@ test('rejects foreign token inserted while own token remains present', () => {
     assert.throws(() => finalizeTranslation(protectedSource, invalid, maps), /inesperado/);
 });
 
+test('finalizeTranslation rejects altered line breaks across flat, nested objects and arrays', () => {
+    const flat = { tip: 'Line 1\nLine 2' };
+    const flatPrep = prepareTranslation(flat);
+    assert.throws(() => finalizeTranslation(flatPrep.protectedSource, { tip: 'Line 1 Line 2' }, flatPrep.maps), /Saltos de línea/);
+
+    const nested = { book: { desc: ['First\nSecond'] } };
+    const nestedPrep = prepareTranslation(nested);
+    assert.throws(() => finalizeTranslation(nestedPrep.protectedSource, { book: { desc: ['First Second'] } }, nestedPrep.maps), /Saltos de línea/);
+    assert.deepEqual(finalizeTranslation(nestedPrep.protectedSource, { book: { desc: ['Primero\nSegundo'] } }, nestedPrep.maps), { book: { desc: ['Primero\nSegundo'] } });
+});
+
 test('chunk split and merge retain __proto__ as a data key', () => {
     const source = JSON.parse('{"__proto__":"plain","other":"value"}');
     const { chunks, type } = splitJson(source, 1);

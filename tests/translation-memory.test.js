@@ -111,3 +111,21 @@ test('already recovered units do not create redundant write transactions', async
     await next.accept(['a'], 'Hola');
     assert.equal(writes, 1);
 });
+
+test('translation memory rejects Hy-MT2 instruction residue on both write and read', async () => {
+    const contaminated = 'Un intento anterior falló en la validación. Hola %s';
+    assert.equal(validMemoryText('Hello %s', contaminated), false);
+
+    const store = storage();
+    const memory = await openTranslationMemory({ a: 'Hello %s' }, { ...options, store });
+    await memory.accept(['a'], contaminated);
+    assert.equal(store.rows.size, 0);
+
+    // Even if an older backup/store already holds a contaminated record with valid checksum, read rejects it.
+    await memory.accept(['a'], 'Hola %s');
+    const [id, record] = [...store.rows][0];
+    const digestHex = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([id, contaminated])))), b => b.toString(16).padStart(2, '0')).join('');
+    store.rows.set(id, { ...record, value: contaminated, checksum: digestHex });
+    const reopened = await openTranslationMemory({ a: 'Hello %s' }, { ...options, store });
+    assert.equal(reopened.get(['a']), undefined);
+});

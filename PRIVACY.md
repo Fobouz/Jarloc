@@ -1,10 +1,10 @@
 # Privacidad y almacenamiento de JarLoc
 
-Aviso técnico de preparación de beta, actualizado el 23 de octubre de 2026. Antes de publicar falta identificar al responsable y habilitar un contacto público. Este documento no sustituye los avisos del alojamiento y de los proveedores externos.
+Aviso técnico de preparación de beta, actualizado el 11 de diciembre de 2026. Titular del proyecto: Fobouz. Canal público de reportes y ayuda: https://github.com/Fobouz/Jarloc/issues. Este documento no sustituye los avisos del alojamiento y de los proveedores externos.
 
 ## Archivos y solicitudes
 
-JarLoc lee y prepara los archivos seleccionados en el navegador. Al solicitar una traducción, envía al proveedor elegido los textos extraídos y las instrucciones necesarias; esos textos pueden contener información privada si la incluyen los archivos originales. El proveedor recibe las solicitudes y aplica sus políticas de tratamiento y retención, cuotas y posibles cargos. JarLoc no garantiza una API gratuita ni que un tercero borre sus registros cuando se borren los datos locales.
+JarLoc lee y prepara los archivos seleccionados en el navegador. Por defecto, al solicitar una traducción envía los textos extraídos y las instrucciones necesarias únicamente al proveedor elegido (pudiendo rotar entre modelos compatibles de ese mismo proveedor si uno falla o se satura). Solo puede enviar textos a más de un proveedor externo si el usuario autoriza explícitamente el cambio entre proveedores en Opciones avanzadas. Al elegir Local LLM o Hy-MT2, o al activar el modo estrictamente local, no se emiten peticiones de traducción a APIs externas. Esos textos pueden contener información privada si la incluyen los archivos originales; cuando se usa un proveedor externo, este aplica sus políticas de tratamiento y retención, cuotas y posibles cargos. JarLoc no garantiza una API gratuita ni que un tercero borre sus registros cuando se borren los datos locales.
 
 El servidor de alojamiento recibe las peticiones habituales de apertura y descarga de la web. El build habitual carga CheerpJ desde Leaning Technologies para su motor experimental; el candidato `public-beta` no carga ese motor. Un servidor local, como Hy-MT2, es un servicio ejecutado por el usuario; necesita su propia configuración. No se instala ni se aloja automáticamente.
 

@@ -250,6 +250,7 @@ export function createRateLimiter({ now = () => Date.now() } = {}) {
         model = '',
         chunkText = '',
         manualDelayMs = null,
+        minWaitMs = 0,
         wait,
         isActive = () => true,
         status = () => 'running',
@@ -273,19 +274,23 @@ export function createRateLimiter({ now = () => Date.now() } = {}) {
         let notified = false;
         let totalWaited = 0;
         let lastProfile = getProviderRateProfile(provider, model);
+        const minDeadline = minWaitMs > 0 ? now() + Math.max(0, Number(minWaitMs) || 0) : 0;
 
         while (true) {
             await awaitReady();
             const plan = computeWaitMs({ provider, model, chunkText, manualDelayMs });
+            const extraWait = minDeadline > 0 ? Math.max(0, minDeadline - now()) : 0;
+            const effectiveWaitMs = Math.max(plan.waitMs, extraWait);
+            const effectiveReason = extraWait > plan.waitMs ? 'cooldown' : plan.reason;
             lastProfile = plan.profile;
-            if (plan.waitMs <= 0) break;
+            if (effectiveWaitMs <= 0) break;
 
-            if (!notified && plan.waitMs >= 1000) {
+            if (!notified && effectiveWaitMs >= 1000) {
                 notified = true;
-                onWait({ waitMs: plan.waitMs, reason: plan.reason, profile: plan.profile });
+                onWait({ waitMs: effectiveWaitMs, reason: effectiveReason, profile: plan.profile });
             }
 
-            let remaining = plan.waitMs;
+            let remaining = effectiveWaitMs;
             while (remaining > 0) {
                 const step = Math.min(250, remaining);
                 await sleep(step);
@@ -303,6 +308,19 @@ export function createRateLimiter({ now = () => Date.now() } = {}) {
         return { waitedMs: totalWaited, profile: lastProfile };
     };
 
+    const setCooldown = ({ provider, model = '', cooldownMs = 0 } = {}) => {
+        const duration = Math.max(0, Number(cooldownMs) || 0);
+        if (!duration) return;
+        const bucket = getBucket(provider, model);
+        const currentNow = now();
+        bucket.cooldownUntil = Math.max(bucket.cooldownUntil, currentNow + duration);
+    };
+
+    const clearCooldown = ({ provider, model = '' } = {}) => {
+        const bucket = getBucket(provider, model);
+        bucket.cooldownUntil = 0;
+    };
+
     const onRateLimit = ({ provider, model = '', retryAfterMs = 0 } = {}) => {
         const bucket = getBucket(provider, model);
         const currentNow = now();
@@ -314,6 +332,7 @@ export function createRateLimiter({ now = () => Date.now() } = {}) {
 
     const onSuccess = ({ provider, model = '' } = {}) => {
         const bucket = getBucket(provider, model);
+        bucket.cooldownUntil = 0;
         bucket.consecutiveSuccess += 1;
         if (bucket.consecutiveSuccess >= 3 && bucket.backoffFactor > 1) {
             bucket.backoffFactor = Math.max(1, Number((bucket.backoffFactor * 0.85).toFixed(2)));
@@ -322,5 +341,5 @@ export function createRateLimiter({ now = () => Date.now() } = {}) {
 
     const reset = () => buckets.clear();
 
-    return { computeWaitMs, acquire, onRateLimit, onSuccess, reset };
+    return { computeWaitMs, acquire, setCooldown, clearCooldown, onRateLimit, onSuccess, reset };
 }

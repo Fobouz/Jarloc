@@ -40,3 +40,20 @@ test('protects and rejects alterations to FTB pagebreak, image tags, hex colors 
         assert.throws(() => restoreVariables('broken text', map), /ausente/);
     }
 });
+
+test('protects and validates real printf float, width and zero-padded specifiers and their implicit order', () => {
+    const cases = [
+        ['%s at %.0f ms ticks', '%s a  ms ticks', 2],
+        ['%f XP', ' XP', 1],
+        ['%d, %04d', '%d, ', 2],
+        ['Red: %1s', 'Rojo: ', 1]
+    ];
+    for (const [source, broken, count] of cases) {
+        const { protectedText, map } = protectVariables(source);
+        assert.equal(Object.keys(map).length, count);
+        assert.equal(restoreVariables(protectedText, map), source);
+        assert.throws(() => validateVariables(source, broken), /alteradas/);
+        assert.throws(() => validateLanguageTranslation({ k: source }, { k: broken }), /variables/);
+    }
+    assert.throws(() => validateVariables('%s at %.0f ms ticks', '%.0f a %s ms ticks'), /Orden/);
+});

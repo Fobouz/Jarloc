@@ -1,5 +1,5 @@
 import glossary from './hymt2Glossary.json' with { type: 'json' };
-import { createHyMT2Translator, protectHyMT2Literals } from './hymt2Experimental.js';
+import { createHyMT2Translator, hasInstructionResidue, protectHyMT2Literals } from './hymt2Experimental.js';
 import { hyMT2BaseUrl } from './hymt2Endpoint.js';
 import { parseHyMT2JSON } from './hymt2Resources.js';
 import { validateTranslationShape } from '../translation/integrity.js';
@@ -7,6 +7,7 @@ import { validateVariables } from '../../utils/tokenizer.js';
 
 function validSaved(source, candidate) {
     if (typeof candidate !== 'string' || (source.trim() && !candidate.trim())) return false;
+    if (hasInstructionResidue(source, candidate)) return false;
     try {
         validateVariables(source, candidate);
         const literals = text => Object.values(protectHyMT2Literals(text, [], glossary).map).sort();

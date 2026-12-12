@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRateLimiter } from '../src/core/translation/rateLimiter.js';
-import { classifyWorkload, createModelRouter, expandSmartRoutes, getRouteCapabilities, pickBestDefaultModel } from '../src/core/translation/modelRouter.js';
+import { classifyWorkload, createModelRouter, expandSmartRoutes, getRouteCapabilities, pickBestDefaultModel, resolveTranslationRoutes } from '../src/core/translation/modelRouter.js';
 
 test('classifyWorkload and getRouteCapabilities differentiate small fast routes from large-TPM and slower routes', () => {
     assert.equal(classifyWorkload('{"a":"hello"}', 1), 'small');
@@ -249,4 +249,121 @@ test('transient Groq 400 JSON generation errors cooldown without exhausting the 
     const selected = expanded.map(r => r.model);
     assert.ok(selected.includes('gemini-2.5-flash'));
     assert.ok(selected.includes('gemini-2.0-flash'));
+});
+
+test('resolveTranslationRoutes isolates Local LLM, enforces strictLocalMode, and requires opt-in for cross-provider routing', () => {
+    const connections = [
+        { provider: 'gemini', model: 'gemini-2.5-flash-lite', models: ['gemini-2.5-flash-lite', 'gemini-2.5-flash'], connectedAt: 1 },
+        { provider: 'groq', model: 'llama-3.3-70b-versatile', models: ['llama-3.3-70b-versatile'], connectedAt: 2 },
+        { provider: 'local', model: 'qwen2.5:7b', models: ['qwen2.5:7b', 'llama3:8b'], localUrl: 'http://localhost:11434/v1', connectedAt: 3 }
+    ];
+
+    // Selecting Local LLM guarantees strictly local routes even when Gemini/Groq are connected and cross-provider is true.
+    const localPlan = resolveTranslationRoutes({
+        activeProvider: 'local',
+        selectedModel: 'qwen2.5:7b',
+        localUrl: 'http://localhost:11434/v1',
+        routableConnections: connections,
+        modelFailoverEnabled: true,
+        crossProviderRoutingEnabled: true,
+        strictLocalMode: false
+    });
+    assert.equal(localPlan.mode, 'strict-local');
+    assert.deepEqual(localPlan.allowedProviders, ['local']);
+    assert.ok(localPlan.routes.every(route => route.provider === 'local'));
+
+    // strictLocalMode blocks any external provider before emitting requests.
+    const blockedPlan = resolveTranslationRoutes({
+        activeProvider: 'gemini',
+        selectedModel: 'gemini-2.5-flash-lite',
+        routableConnections: connections,
+        strictLocalMode: true
+    });
+    assert.equal(blockedPlan.mode, 'blocked-by-strict-local');
+    assert.equal(blockedPlan.routes.length, 0);
+    assert.ok(blockedPlan.blockedReason);
+
+    // By default (crossProviderRoutingEnabled = false), Gemini rotates only its own models and never spills over to Groq.
+    const singleProviderPlan = resolveTranslationRoutes({
+        activeProvider: 'gemini',
+        selectedModel: 'gemini-2.5-flash-lite',
+        routableConnections: connections,
+        modelFailoverEnabled: true,
+        crossProviderRoutingEnabled: false
+    });
+    assert.equal(singleProviderPlan.mode, 'single-provider-multi-model');
+    assert.deepEqual(singleProviderPlan.allowedProviders, ['gemini']);
+    assert.deepEqual(singleProviderPlan.routes.map(route => route.model), ['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
+
+    // Disabling model failover keeps strictly the selected model only.
+    const fixedModelPlan = resolveTranslationRoutes({
+        activeProvider: 'gemini',
+        selectedModel: 'gemini-2.5-flash-lite',
+        routableConnections: connections,
+        modelFailoverEnabled: false,
+        crossProviderRoutingEnabled: false
+    });
+    assert.equal(fixedModelPlan.useSmartRouting, false);
+    assert.deepEqual(fixedModelPlan.routes.map(route => `${route.provider}:${route.model}`), ['gemini:gemini-2.5-flash-lite']);
+
+    // Opting into cross-provider routing enables all connected routable providers explicitly.
+    const multiPlan = resolveTranslationRoutes({
+        activeProvider: 'gemini',
+        selectedModel: 'gemini-2.5-flash-lite',
+        routableConnections: connections,
+        modelFailoverEnabled: true,
+        crossProviderRoutingEnabled: true
+    });
+    assert.equal(multiPlan.mode, 'multi-provider');
+    assert.ok(multiPlan.allowedProviders.includes('gemini'));
+    assert.ok(multiPlan.allowedProviders.includes('groq'));
+});
+
+test('modelRouter synchronizes 503 cooldowns with rateLimiter and acquire honors pause and cancellation without firing early', async () => {
+    let clock = 1_000_000;
+    let status = 'running';
+    let pausedTicks = 0;
+    const wait = async ms => {
+        clock += ms;
+        if (status === 'paused' && ++pausedTicks === 2) status = 'running';
+    };
+    const limiter = createRateLimiter({ now: () => clock });
+    const router = createModelRouter({ rateLimiter: limiter, now: () => clock });
+    const routes = [
+        { provider: 'gemini', model: 'gemini-2.5-flash-lite', connectedAt: 1 },
+        { provider: 'gemini', model: 'gemini-2.5-flash', connectedAt: 1 }
+    ];
+    const err503 = Object.assign(new Error('503 High demand'), { status: 503 });
+
+    router.recordFailure(routes[0], err503);
+    router.recordFailure(routes[1], err503);
+
+    const pick = router.selectRoute({ routes, chunkText: '{}', keyCount: 1 });
+    const limiterPlan = limiter.computeWaitMs({ provider: pick.route.provider, model: pick.route.model, chunkText: '{}' });
+    assert.equal(pick.waitMs, 20_000);
+    assert.equal(limiterPlan.waitMs, 20_000);
+    assert.equal(limiterPlan.reason, 'cooldown');
+
+    const startedAt = clock;
+    status = 'paused';
+    const acquired = await limiter.acquire({
+        provider: pick.route.provider,
+        model: pick.route.model,
+        chunkText: '{}',
+        minWaitMs: pick.waitMs,
+        status: () => status,
+        wait
+    });
+    assert.equal(pausedTicks, 2);
+    assert.ok(clock - startedAt >= 20_000, `expected >= 20000ms elapsed, got ${clock - startedAt}`);
+    assert.ok(acquired.waitedMs >= 19_500);
+
+    // Cancellation during router cooldown aborts immediately.
+    router.recordFailure(routes[0], err503);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+        limiter.acquire({ provider: routes[0].provider, model: routes[0].model, minWaitMs: 45_000, signal: controller.signal, wait }),
+        /detenida/
+    );
 });

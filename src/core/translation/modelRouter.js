@@ -1,6 +1,8 @@
 import { isAccountWideDailyQuotaError, isDailyQuotaError } from '../translators/providerErrors.js';
 
 export const SMART_ROUTABLE_PROVIDERS = new Set(['gemini', 'groq', 'openrouter', 'deepseek', 'local']);
+export const EXTERNAL_ROUTABLE_PROVIDERS = new Set(['gemini', 'groq', 'openrouter', 'deepseek']);
+export const LOCAL_PROVIDERS = new Set(['local', 'hymt2']);
 
 const MAX_TIMED_COOLDOWN_MS = 45_000;
 const READY_THRESHOLD_MS = 2_500;
@@ -160,6 +162,83 @@ export function expandSmartRoutes(connections = [], { maxModelsPerProvider = 9 }
 }
 
 /**
+ * Resolve the exact set of translation routes authorized for the active provider and privacy settings.
+ * Selecting a local provider or enabling strictLocalMode guarantees zero external API routes.
+ */
+export function resolveTranslationRoutes({
+    activeProvider = 'gemini',
+    selectedModel = '',
+    localUrl = '',
+    routableConnections = [],
+    modelFailoverEnabled = true,
+    crossProviderRoutingEnabled = false,
+    strictLocalMode = false
+} = {}) {
+    if (strictLocalMode && !LOCAL_PROVIDERS.has(activeProvider)) {
+        return {
+            routes: [],
+            useSmartRouting: false,
+            allowedProviders: [],
+            mode: 'blocked-by-strict-local',
+            blockedReason: 'El modo estrictamente local está activo. Cambiá a Local o Hy-MT2, o desactivá el modo estrictamente local en Opciones avanzadas.'
+        };
+    }
+
+    if (activeProvider === 'hymt2') {
+        return {
+            routes: [],
+            useSmartRouting: false,
+            allowedProviders: selectedModel ? ['hymt2'] : [],
+            mode: 'strict-local',
+            blockedReason: null
+        };
+    }
+
+    const fallbackPrimary = selectedModel
+        ? [{ provider: activeProvider, model: selectedModel, localUrl, isPrimary: true }]
+        : [];
+    const maxModelsPerProvider = modelFailoverEnabled ? 9 : 1;
+
+    if (activeProvider === 'local' || strictLocalMode) {
+        const localConnections = routableConnections.filter(entry => entry?.provider === 'local');
+        const expanded = localConnections.length
+            ? expandSmartRoutes(localConnections, { maxModelsPerProvider })
+            : [];
+        const routes = expanded.length ? expanded : fallbackPrimary;
+        return {
+            routes,
+            useSmartRouting: routes.length >= 2,
+            allowedProviders: routes.length ? ['local'] : [],
+            mode: 'strict-local',
+            blockedReason: null
+        };
+    }
+
+    const scopedConnections = crossProviderRoutingEnabled
+        ? routableConnections.filter(entry => entry && SMART_ROUTABLE_PROVIDERS.has(entry.provider))
+        : routableConnections.filter(entry => entry?.provider === activeProvider);
+
+    const expanded = scopedConnections.length
+        ? expandSmartRoutes(scopedConnections, { maxModelsPerProvider })
+        : [];
+    const routes = expanded.length ? expanded : fallbackPrimary;
+    const allowedProviders = [...new Set(routes.map(route => route.provider))];
+    const mode = allowedProviders.length >= 2
+        ? 'multi-provider'
+        : routes.length >= 2
+            ? 'single-provider-multi-model'
+            : 'single-route';
+
+    return {
+        routes,
+        useSmartRouting: routes.length >= 2,
+        allowedProviders,
+        mode,
+        blockedReason: null
+    };
+}
+
+/**
  * Describe chunk sizing, request timeout, and workload preferences for a provider/model.
  */
 export function getRouteCapabilities(provider, model = '') {
@@ -304,6 +383,7 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
             state.consecutiveTimeouts = 0;
             state.consecutiveErrors = 0;
             state.connectedAt = route.connectedAt;
+            rateLimiter?.clearCooldown?.({ provider: route.provider, model: route.model });
         }
         return state;
     };
@@ -376,6 +456,13 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
         state.consecutiveErrors = 0;
         state.cooldownUntil = 0;
         state.successes += 1;
+        rateLimiter?.clearCooldown?.({ provider: route.provider, model: route.model });
+    };
+
+    const applyCooldown = (route, state, currentNow, cooldownMs) => {
+        state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
+        rateLimiter?.setCooldown?.({ provider: route.provider, model: route.model, cooldownMs });
+        return { action: 'cooldown', cooldownMs };
     };
 
     const recordFailure = (route, error) => {
@@ -406,14 +493,12 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
         if (error?.code === 'PROVIDER_TIMEOUT') {
             state.consecutiveTimeouts += 1;
             const cooldownMs = state.consecutiveTimeouts >= 2 ? 90_000 : 15_000;
-            state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
-            return { action: 'cooldown', cooldownMs };
+            return applyCooldown(route, state, currentNow, cooldownMs);
         }
 
         if (status === 429) {
             const cooldownMs = Math.min(MAX_TIMED_COOLDOWN_MS, Math.max(Number(error?.retryAfterMs) || 0, 8_000));
-            state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
-            return { action: 'cooldown', cooldownMs };
+            return applyCooldown(route, state, currentNow, cooldownMs);
         }
 
         if (status === 503 || status === 502 || status === 504) {
@@ -425,20 +510,21 @@ export function createModelRouter({ rateLimiter = null, now = () => Date.now() }
                     : state.consecutiveErrors === 3
                         ? 120_000
                         : 300_000;
-            state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
-            return { action: 'cooldown', cooldownMs };
+            return applyCooldown(route, state, currentNow, cooldownMs);
         }
 
         state.consecutiveErrors += 1;
         const cooldownMs = state.consecutiveErrors >= 2 ? 30_000 : 5_000;
-        state.cooldownUntil = Math.max(state.cooldownUntil, currentNow + cooldownMs);
-        return { action: 'cooldown', cooldownMs };
+        return applyCooldown(route, state, currentNow, cooldownMs);
     };
 
     const clearRouteState = provider => {
         exhaustedProviders.delete(provider);
         for (const key of [...states.keys()]) {
-            if (key.startsWith(`${provider}:`)) states.delete(key);
+            if (key.startsWith(`${provider}:`)) {
+                states.delete(key);
+                rateLimiter?.clearCooldown?.({ provider, model: key.slice(provider.length + 1) });
+            }
         }
     };
 

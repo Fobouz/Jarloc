@@ -10,6 +10,26 @@ export default defineConfig(({ mode }) => {
   let root, output
   return {
   publicDir: publicBeta ? false : 'public',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react'
+          if (id.includes('/jszip/')) return 'vendor-zip'
+          if (id.includes('/lucide-react/')) return 'vendor-icons'
+          if (
+            id.includes('/@iarna/toml/') ||
+            id.includes('/yaml/') ||
+            id.includes('/json5/') ||
+            id.includes('/mdast-') ||
+            id.includes('/micromark')
+          ) return 'vendor-parsers'
+          return 'vendor-misc'
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

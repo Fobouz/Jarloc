@@ -1,11 +1,12 @@
-import * as TOML_LIB from '@iarna/toml';
+import parseTomlString from '@iarna/toml/parse-string.js';
+import stringifyTomlValue from '@iarna/toml/stringify.js';
 
-// Handle default export vs named exports vs mixed (common Vite/CJS issue)
-const TOML = TOML_LIB.default || TOML_LIB;
+const parseFn = typeof parseTomlString === 'function' ? parseTomlString : parseTomlString.default;
+const stringifyFn = typeof stringifyTomlValue === 'function' ? stringifyTomlValue : stringifyTomlValue.default;
 
 export const parseToml = (content) => {
     try {
-        return TOML.parse(content);
+        return parseFn(content);
     } catch (e) {
         console.error("Error parsing TOML:", e);
         throw new Error("Invalid TOML file");
@@ -14,7 +15,7 @@ export const parseToml = (content) => {
 
 export const stringifyToml = (obj) => {
     try {
-        return TOML.stringify(obj);
+        return stringifyFn(obj);
     } catch (e) {
         console.error("Error stringifying TOML:", e);
         throw new Error("Could not convert object to TOML");

@@ -1,11 +1,12 @@
 /** Protect formatting codes and macros in one pass, with a unique token namespace. */
-const VARIABLE = /§[0-9a-fk-or]|&#[0-9a-f]{6}|&[0-9a-fk-or]|%%|%\d+\$[sd]|%[sd]|\{\d+\}|\{@pagebreak\}|\{image:[^}]*\}|<[^>]+>|\$\([^)]*\)|\[\[VAR_\d+\]\]|\[\[JARLOC_[0-9a-f]{32}_\d+\]\]/gi;
+const PRINTF_IMPLICIT = /^%(?!\d+\$)[-+#0,(]*(?:\d+)?(?:\.\d+)?[sdifegxobch]$/i;
+const VARIABLE = /§[0-9a-fk-or]|&#[0-9a-f]{6}|&[0-9a-fk-or]|%%|%(?:\d+\$)?[-+#0,(]*(?:\d+)?(?:\.\d+)?[sdifegxobch]|\{\d+\}|\{@pagebreak\}|\{image:[^}]*\}|<[^>]+>|\$\([^)]*\)|\[\[VAR_\d+\]\]|\[\[JARLOC_[0-9a-f]{32}_\d+\]\]/gi;
 const TOKEN = /\[\[JARLOC_[0-9a-f]{32}_\d+\]\]/g;
 
 const variablesIn = text => typeof text === 'string' ? text.match(VARIABLE) || [] : [];
 const validateVariableLists = (expected, actual) => {
     if (JSON.stringify([...expected].sort()) !== JSON.stringify([...actual].sort())) throw new Error('Variables o macros alteradas.');
-    const implicit = values => values.filter(value => /^%[sd]$/i.test(value));
+    const implicit = values => values.filter(value => PRINTF_IMPLICIT.test(value));
     if (JSON.stringify(implicit(expected)) !== JSON.stringify(implicit(actual))) throw new Error('Orden de variables sin índice alterado.');
 };
 

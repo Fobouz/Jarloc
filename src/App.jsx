@@ -32,6 +32,7 @@ import TranslationMemoryControls from './components/TranslationMemoryControls.js
 import GameTextInspector from './components/GameTextInspector.jsx';
 import { ftbMemoryFormat } from './core/translation/memoryContext.js';
 import { getProviderRateProfile } from './core/translation/rateLimiter.js';
+import { LOCAL_PROVIDERS, resolveTranslationRoutes } from './core/translation/modelRouter.js';
 import LogConsole from './components/LogConsole';
 import BatchProgress from './components/BatchProgress';
 import TranslationProgress from './components/TranslationProgress';
@@ -44,8 +45,9 @@ import { useAIConnection } from './hooks/useAIConnection';
 import { useFileHandler } from './hooks/useFileHandler';
 import { useTranslation } from './hooks/useTranslation';
 import { useBatchProcessing } from './hooks/useBatchProcessing';
-import { stringifyLang } from './core/parsers/langParser';
-import { applyPatchouliTranslations } from './core/processors/patchouliProcessor';
+import { parseLang, stringifyLang } from './core/parsers/langParser';
+import { extractPatchouliStrings, applyPatchouliTranslations } from './core/processors/patchouliProcessor';
+import { extractJavaStrings, injectJavaTranslations } from './core/processors/javaInjector';
 import { guideMEPath, extractGuideMEStrings, applyGuideMETranslations } from './core/processors/guideME.js';
 import { translatedResourcePath } from './core/exporters/resourcePaths';
 import { generateMappingJson } from './core/exporters/mappingExporter';
@@ -53,7 +55,7 @@ import { createPrismResourcePack, RESOURCE_FORMATS } from './core/exporters/pris
 import { saveMassProgress } from './core/storage/massAutosave.js';
 import { parseToml, stringifyToml } from './core/parsers/tomlParser';
 import { parseYaml, stringifyYaml } from './core/parsers/yamlParser';
-import { applyTranslationsToConfig } from './core/processors/configProcessor';
+import { extractTranslatableStrings, applyTranslationsToConfig } from './core/processors/configProcessor';
 import { useCheerpJ } from './hooks/useCheerpJ';
 import { parseStandaloneJSON, standaloneOutputName } from './core/parsers/standaloneJSON';
 import { validateTranslationShape } from './core/translation/integrity';
@@ -139,7 +141,24 @@ function App() {
     ai.apiKeysRef,
     ai.selectedModelRef,
     log,
-    { provider: ai.provider, url: ai.localUrl, model: ai.selectedModel, apiKey: ai.apiKeys.hymt2, questSource: fileHandler.questSource, questMemoryFormat: ftbMemoryFormat(fileHandler.langFileMap), getArchive: fileHandler.getArchive, memoryEnabled, autoRateLimit: fileHandler.autoRateLimit, routableConnectionsRef: ai.routableConnectionsRef, smartRoutingEnabled: ai.smartRoutingEnabled }
+    {
+      provider: ai.provider,
+      url: ai.localUrl,
+      model: ai.selectedModel,
+      apiKey: ai.apiKeys.hymt2,
+      questSource: fileHandler.questSource,
+      questMemoryFormat: ftbMemoryFormat(fileHandler.langFileMap),
+      getArchive: fileHandler.getArchive,
+      memoryEnabled,
+      autoRateLimit: fileHandler.autoRateLimit,
+      routableConnectionsRef: ai.routableConnectionsRef,
+      modelFailoverEnabled: ai.modelFailoverEnabled,
+      modelFailoverEnabledRef: ai.modelFailoverEnabledRef,
+      crossProviderRoutingEnabled: ai.crossProviderRoutingEnabled,
+      crossProviderRoutingEnabledRef: ai.crossProviderRoutingEnabledRef,
+      strictLocalMode: ai.strictLocalMode,
+      strictLocalModeRef: ai.strictLocalModeRef
+    }
   );
 
   const batch = useBatchProcessing(
@@ -196,6 +215,29 @@ function App() {
   const latestNotice = ['error', 'warning'].includes(logs.at(-1)?.type) ? logs.at(-1) : null;
   const activeBatchEntry = batch.batchMode ? batch.batchFiles.find(entry => entry.status === 'translating') : null;
   const completedBatchCount = batch.batchMode ? batch.batchFiles.filter(entry => entry.status === 'done' || (entry.status === 'warning' && !entry.retryable)).length : 0;
+  const routePlan = resolveTranslationRoutes({
+    activeProvider: ai.provider,
+    selectedModel: ai.selectedModel,
+    localUrl: ai.localUrl,
+    routableConnections: ai.routableConnections,
+    modelFailoverEnabled: ai.modelFailoverEnabled,
+    crossProviderRoutingEnabled: ai.crossProviderRoutingEnabled,
+    strictLocalMode: ai.strictLocalMode
+  });
+  const externalConnectedCount = ai.routableConnections.filter(entry => entry.provider !== 'local').length;
+  const activeRouteSummary = routePlan.blockedReason
+    ? 'Bloqueado por modo solo local · elegí Local o Hy-MT2'
+    : LOCAL_PROVIDERS.has(ai.provider)
+      ? (ai.selectedModel
+        ? `Solo local (${ai.provider === 'hymt2' ? 'Hy-MT2' : 'Local'}${routePlan.routes.length >= 2 ? ` · ${routePlan.routes.length} modelos` : ''})`
+        : 'Solo local · conectá un servidor local')
+      : routePlan.allowedProviders.length >= 2
+        ? `Enrutamiento multiprovedor autorizado (${routePlan.allowedProviders.join(', ')})`
+        : ai.selectedModel
+          ? (routePlan.routes.length >= 2
+            ? `Solo ${ai.provider} (${routePlan.routes.length} modelos)`
+            : `Solo ${ai.provider}`)
+          : 'Conectá un proveedor para traducir';
   diagnosticContextRef.current = {
     provider: ai.provider, model: ai.selectedModel, language: targetLang,
     currentFile: batch.batchMode ? (activeBatchEntry?.name || null) : fileHandler.currentPath, batch: batch.batchMode,
@@ -298,7 +340,7 @@ function App() {
             const merged = applyTranslationsToConfig(originalParsed, parsedTrans);
             contentToInject = stringifyYaml(merged);
           } else if (path.endsWith('.class')) {
-            const { injectJavaTranslations } = await import('./core/processors/javaInjector');
+            // Static import used for injectJavaTranslations
             const originalBuffer = await loadedZip.file(path).async('uint8array');
             try {
               const modifiedBuffer = await injectJavaTranslations(originalBuffer, parsedTrans, path.split('/').pop(), log);
@@ -465,7 +507,7 @@ function App() {
           if (fileHandler.isModpack) {
             text = fileHandler.fileContent;
           } else if (path.endsWith('.class')) {
-            const { extractJavaStrings } = await import('./core/processors/javaInjector');
+            // Static import used for extractJavaStrings
             buffer = await z.file(path).async('uint8array');
             if (buffer) {
               const strings = await extractJavaStrings(buffer, path.split('/').pop(), log);
@@ -481,8 +523,8 @@ function App() {
               }
             } else { throw new Error("Buffer vacío"); }
           } else if (path.endsWith('.lang')) {
-            const { decodeText } = await import('./utils/encoding');
-            const { parseLang } = await import('./core/parsers/langParser');
+            // Static imports used for decodeText and parseLang
+            // parseLang imported statically
             buffer = await z.file(path).async('uint8array');
             if (!isActive()) break;
             const parsed = parseLang(decodeText(buffer));
@@ -499,17 +541,17 @@ function App() {
             text = await z.file(path).async('string');
             if (!isActive()) break;
             if (path.endsWith('.toml')) {
-              const { parseToml } = await import('./core/parsers/tomlParser');
-              const { extractTranslatableStrings } = await import('./core/processors/configProcessor');
+              // parseToml imported statically
+              // extractTranslatableStrings imported statically
               text = JSON.stringify(extractTranslatableStrings(parseToml(text)));
             } else if (path.endsWith('.yaml') || path.endsWith('.yml')) {
-              const { parseYaml } = await import('./core/parsers/yamlParser');
-              const { extractTranslatableStrings } = await import('./core/processors/configProcessor');
+              // parseYaml imported statically
+              // extractTranslatableStrings imported statically
               text = JSON.stringify(extractTranslatableStrings(parseYaml(text)));
             } else if (guideMEPath(path)) {
               text = JSON.stringify(extractGuideMEStrings(text));
             } else if (path.includes('patchouli_books/')) {
-              const { extractPatchouliStrings } = await import('./core/processors/patchouliProcessor');
+              // extractPatchouliStrings imported statically
               text = JSON.stringify(extractPatchouliStrings(JSON.parse(text)));
             } else if (path.includes('/lang/') && path.endsWith('.json')) {
               text = JSON.stringify(await parseModLanguageJSON(text, path, repair => log(`[Fuente] ${repair.path}: ${repair.reason}`, 'warning')));
@@ -627,11 +669,7 @@ function App() {
                     : fileHandler.files[0]?.name || 'Tu espacio de traducción'}
                 </strong>
                 <span className="section-strip-subtitle">
-                  {ai.smartRoutingEnabled && ai.routableConnections.length >= 2
-                    ? `Enrutamiento inteligente (${ai.routableConnections.length} APIs listas)`
-                    : ai.selectedModel
-                      ? 'Proveedor listo'
-                      : 'Conectá un proveedor para traducir'}{' '}
+                  {activeRouteSummary}{' '}
                   ·{' '}
                   {translation.isTranslating || activityStatus === 'running'
                     ? 'Traduciendo'
@@ -690,7 +728,19 @@ function App() {
               <ExportOptions batchMode={batch.batchMode} standalone={fileHandler.isStandaloneJSON} modpack={fileHandler.isModpack} modernQuests={Boolean(fileHandler.langFileMap)} json5Quests={json5Quests} fileName={fileHandler.files[0]?.name} mode={exportMode} onChange={setExportMode} />
               {!batch.batchMode && !fileHandler.isStandaloneJSON && !fileHandler.isModpack && !fileHandler.files[0]?.name.endsWith('.jar') && fileHandler.files.length === 1 && <label>Versión de Minecraft del paquete individual<select aria-label="Versión de Minecraft del paquete individual" value={batch.minecraftVersion} onChange={event => { manualVersionSource.current = fileHandler.files[0]; batch.setMinecraftVersion(event.target.value); }}><option value="" disabled>Elegí la versión de destino</option>{Object.keys(RESOURCE_FORMATS).map(version => <option key={version} value={version}>{version}</option>)}</select></label>}
               {ASM_ENABLED && <label className="flex gap-2 items-center"><input id="hardcodedMode" type="checkbox" checked={fileHandler.hardcodedMode} onChange={event => fileHandler.setHardcodedMode(event.target.checked)} />Buscar textos dentro del código (experimental)</label>}
-              <label className="flex gap-2 items-center"><input aria-label="Cambio inteligente entre proveedores" type="checkbox" checked={ai.smartRoutingEnabled} onChange={event => ai.setSmartRoutingEnabled(event.target.checked)} />Cambio inteligente entre APIs y modelos ({ai.routableConnections.length >= 2 ? `${ai.routableConnections.length} activas` : 'conectá 2+ APIs'})</label>
+              <p className="text-xs text-[var(--color-text-muted)]" role="status">
+                Destinos habilitados:{' '}
+                <strong className="text-[var(--color-text-main)]">
+                  {routePlan.blockedReason
+                    ? 'ninguno (modo solo local bloquea APIs externas)'
+                    : routePlan.allowedProviders.length
+                      ? routePlan.allowedProviders.join(', ')
+                      : 'sin proveedor conectado'}
+                </strong>
+              </p>
+              <label className="flex gap-2 items-center"><input aria-label="Modo estrictamente local" type="checkbox" checked={ai.strictLocalMode} onChange={event => ai.setStrictLocalMode(event.target.checked)} />Modo estrictamente local (bloquear APIs externas)</label>
+              <label className="flex gap-2 items-center"><input aria-label="Rotar modelos del mismo proveedor" type="checkbox" checked={ai.modelFailoverEnabled} onChange={event => ai.setModelFailoverEnabled(event.target.checked)} />Rotar modelos del mismo proveedor ante fallos o límites</label>
+              <label className="flex gap-2 items-center"><input aria-label="Cambio inteligente entre proveedores" type="checkbox" checked={ai.crossProviderRoutingEnabled} disabled={ai.strictLocalMode || LOCAL_PROVIDERS.has(ai.provider)} onChange={event => ai.setCrossProviderRoutingEnabled(event.target.checked)} />Autorizar cambio entre proveedores conectados ({LOCAL_PROVIDERS.has(ai.provider) || ai.strictLocalMode ? 'desactivado en modo local' : externalConnectedCount >= 2 ? `${ai.routableConnections.length} conectados` : 'conectá 2+ proveedores'})</label>
               {ai.routableConnections.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{ai.routableConnections.map(route => <button key={route.provider} type="button" className="route-chip" onClick={() => ai.disconnectProvider(route.provider)} title={`Desconectar ${route.provider}`}>{route.provider}: {route.model} ×</button>)}</div>}
               <label className="flex gap-2 items-center"><input aria-label="Ritmo automático según proveedor" type="checkbox" checked={fileHandler.autoRateLimit} onChange={event => fileHandler.setAutoRateLimit(event.target.checked)} />Ritmo automático ({getProviderRateProfile(ai.provider, ai.selectedModel).label})</label>
               <label>Espera entre archivos: {fileHandler.autoRateLimit ? 'automática' : `${(fileHandler.translationDelay / 1000).toFixed(1)} s`}<input aria-label="Espera entre archivos" type="range" min="0" max="10000" step="250" value={fileHandler.translationDelay} onChange={event => { fileHandler.setAutoRateLimit(false); fileHandler.setTranslationDelay(Number(event.target.value)); }} /></label>

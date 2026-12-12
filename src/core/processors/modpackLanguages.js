@@ -3,6 +3,7 @@ import { parseLang, stringifyLang } from '../parsers/langParser.js';
 import { validateTranslationShape } from '../translation/integrity.js';
 import { parseModLanguageJSON, partitionLanguageDocument } from '../parsers/modLanguageJSON.js';
 import { validateVariables, validateLineBreaks } from '../../utils/tokenizer.js';
+import { hasInstructionResidue } from '../translators/hymt2Experimental.js';
 
 import { localeFor } from '../locales.js';
 import { guideMEPath, isTranslatedGuideMEPath } from './guideME.js';
@@ -123,11 +124,14 @@ export function validateLanguageTranslation(source, result) {
         catch (error) { throw new Error('PAUSE_REQUESTED: variables o macros alteradas en ' + key + ': ' + error.message); }
         try { validateLineBreaks(source[key], result[key]); }
         catch (error) { throw new Error('PAUSE_REQUESTED: saltos de línea alterados en ' + key + ': ' + error.message); }
+        if (hasInstructionResidue(source[key], result[key])) {
+            throw new Error('PAUSE_REQUESTED: residuo de instrucciones en ' + key);
+        }
     }
 }
 
 // Translate bounded batches; only publish a file after every requested key validates.
-export async function translateModLanguages(zip, lang, translate, checkpoint = {}, beforeChunk = async () => {}, onCheckpoint = async () => {}, { reuseExisting = false, assertActive = () => {}, onSourceRepair = () => {}, onIgnoredExisting = () => {}, unitCheckpoints = false, continueOnTranslationError = false, onFallback = () => {} } = {}) {
+export async function translateModLanguages(zip, lang, translate, checkpoint = {}, beforeChunk = async () => {}, onCheckpoint = async () => {}, { reuseExisting = false, assertActive = () => {}, onSourceRepair = () => {}, onIgnoredExisting = () => {}, onIgnoredSaved = () => {}, unitCheckpoints = false, continueOnTranslationError = false, onFallback = () => {} } = {}) {
     const locale = localeFor(lang);
     const output = new JSZip();
     let reused = 0;
@@ -160,11 +164,22 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
             existing[key] = value;
         }
         const saved = checkpoint[path] || (checkpoint[path] = Object.create(null));
+        const ignoredSaved = new Set();
         const merged = Object.assign(Object.create(null), existing);
         const missing = [];
         for (const [key, value] of Object.entries(source)) {
             if (Object.hasOwn(existing, key)) { validateLanguageTranslation({ [key]: value }, { [key]: existing[key] }); reused++; continue; }
-            if (Object.hasOwn(saved, key)) { validateLanguageTranslation({ [key]: value }, { [key]: saved[key] }); merged[key] = saved[key]; reused++; continue; }
+            if (Object.hasOwn(saved, key)) {
+                if (hasInstructionResidue(value, saved[key])) {
+                    ignoredSaved.add(key);
+                    onIgnoredSaved({ path, key, reason: 'Residuo de instrucciones detectado en progreso guardado.' });
+                } else {
+                    validateLanguageTranslation({ [key]: value }, { [key]: saved[key] });
+                    merged[key] = saved[key];
+                    reused++;
+                    continue;
+                }
+            }
             missing.push([key, value]);
         }
         let unavailable = null;
@@ -174,13 +189,18 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
             assertActive();
             const chunk = missing.slice(offset, offset + 25);
             const request = Object.fromEntries(chunk);
-            const chunkMeta = { chunkIndex: Math.floor(offset / 25), totalChunks, totalKeys: missing.length, chunkKeys: chunk.length };
+            const chunkFallbacks = new Map();
+            const reportFallback = (key, reason = 'Formato o saltos de línea alterados por el proveedor; original conservado') => {
+                if (Object.hasOwn(request, key)) chunkFallbacks.set(key, reason);
+            };
+            const chunkMeta = { chunkIndex: Math.floor(offset / 25), totalChunks, totalKeys: missing.length, chunkKeys: chunk.length, reportFallback };
             let checkpointError;
             const acceptUnit = async (key, value) => {
                 assertActive();
                 if (!Object.hasOwn(request, key)) throw new Error('Clave fuera del bloque: ' + key);
                 validateLanguageTranslation({ [key]: request[key] }, { [key]: value });
-                if (Object.hasOwn(saved, key)) return;
+                if (Object.hasOwn(saved, key) && !ignoredSaved.has(key)) return;
+                ignoredSaved.delete(key);
                 saved[key] = value; merged[key] = value; translated++;
                 try { await persist({ translated, reused, path, pending: pending.length }); }
                 catch (error) { checkpointError = error; throw error; }
@@ -200,12 +220,19 @@ export async function translateModLanguages(zip, lang, translate, checkpoint = {
             }
             assertActive();
             for (const [key, value] of Object.entries(result)) {
-                if (Object.hasOwn(saved, key)) { merged[key] = saved[key]; continue; }
-                if (unitCheckpoints || unavailable) {
+                if (Object.hasOwn(saved, key) && !ignoredSaved.has(key)) { merged[key] = saved[key]; continue; }
+                if (chunkFallbacks.has(key)) {
+                    merged[key] = request[key];
+                    const entry = { path, key, reason: chunkFallbacks.get(key) };
+                    pending.push(entry); onFallback(entry);
+                } else if (unitCheckpoints || unavailable) {
                     merged[key] = request[key];
                     const entry = { path, key, reason: unavailable || 'Respuesta local inválida; original conservado' };
                     pending.push(entry); onFallback(entry);
-                } else { saved[key] = value; merged[key] = value; translated++; }
+                } else {
+                    ignoredSaved.delete(key);
+                    saved[key] = value; merged[key] = value; translated++;
+                }
             }
             await persist({ translated, reused, path, pending: pending.length });
         }

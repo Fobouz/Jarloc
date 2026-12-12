@@ -151,6 +151,59 @@ test('reuseExisting rejects broken percent escapes and altered line breaks and r
     assert.deepEqual(await read(result.zip, 'assets/one/lang/es_es.json'), { pct: 'Probabilidad 50%%', multi: 'Línea 1\nLínea 2', ok: 'Conservar' });
 });
 
+test('translateModLanguages discards only instruction-contaminated checkpoint entries and keeps valid ones intact', async () => {
+    const path = 'assets/etf/lang/en_us.json';
+    const zip = jsonFile(new JSZip(), path, { clean: 'Clean text', dirty: 'Tooltip %s' });
+    const checkpoint = {
+        [path]: {
+            clean: 'Texto limpio',
+            dirty: 'Solo devuelve el texto traducido. Descripción %s'
+        }
+    };
+    const ignored = [];
+    const offline = await translateModLanguages(zip, 'es', async () => { throw new Error('Sin proveedor'); }, checkpoint, undefined, undefined, {
+        unitCheckpoints: true,
+        continueOnTranslationError: true,
+        onIgnoredSaved: item => ignored.push(item)
+    });
+    assert.deepEqual(ignored.map(item => item.key), ['dirty']);
+    assert.equal(offline.reused, 1);
+    assert.equal(offline.pending.length, 1);
+    assert.equal(offline.pending[0].key, 'dirty');
+    assert.deepEqual(await read(offline.zip, 'assets/etf/lang/es_es.json'), { clean: 'Texto limpio', dirty: 'Tooltip %s' });
+});
+
+test('translateModLanguages keeps salvaged API keys in pending out of checkpoints and retries them alone on resume', async () => {
+    const path = 'assets/toxic/lang/en_us.json';
+    const zip = jsonFile(new JSZip(), path, { good: 'Hello sword', bad: 'Line 1\nLine 2' });
+    const checkpoint = {};
+    const requested = [];
+
+    const first = await translateModLanguages(zip, 'es', async (request, _path, _accept, chunkMeta) => {
+        requested.push(Object.keys(request).sort());
+        chunkMeta.reportFallback('bad', 'Formato o saltos de línea alterados por el proveedor; original conservado');
+        return { good: 'Hola sword', bad: request.bad };
+    }, checkpoint);
+
+    assert.equal(first.translated, 1);
+    assert.equal(first.pending.length, 1);
+    assert.equal(first.pending[0].key, 'bad');
+    assert.equal(checkpoint[path].good, 'Hola sword');
+    assert.equal(Object.hasOwn(checkpoint[path], 'bad'), false);
+    assert.deepEqual(await read(first.zip, 'assets/toxic/lang/es_es.json'), { good: 'Hola sword', bad: 'Line 1\nLine 2' });
+
+    const resumed = await translateModLanguages(zip, 'es', async request => {
+        requested.push(Object.keys(request).sort());
+        return { bad: 'Línea 1\nLínea 2' };
+    }, checkpoint);
+
+    assert.deepEqual(requested, [['bad', 'good'], ['bad']]);
+    assert.equal(resumed.reused, 1);
+    assert.equal(resumed.translated, 1);
+    assert.equal(resumed.pending.length, 0);
+    assert.deepEqual(await read(resumed.zip, 'assets/toxic/lang/es_es.json'), { good: 'Hola sword', bad: 'Línea 1\nLínea 2' });
+});
+
 test('selectBatchResourcePaths picks one deterministic source per group and warns when non-en_us locales are omitted', () => {
     const { selected, warnings } = selectBatchResourcePaths([
         'assets/demo/lang/fr_fr.json',

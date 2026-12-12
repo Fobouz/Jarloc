@@ -1,6 +1,14 @@
 const sourceTokens = text => [...text.matchAll(/%[A-Z_]{2,}|%%|%(?:\d+\$)?[-+0 #]*(?:\d+)?(?:\.\d+)?[a-zA-Z]|§[0-9a-fk-or]|\$\([^)]*\)|\$?\{[\w.]+\}|&[0-9a-fk-or]|\[\[(?:VAR_\d+|JARLOC_[0-9a-f]{32}_\d+)\]\]/gi)].map(m => m[0]);
 import { validateVariables } from '../../utils/tokenizer.js';
 
+const instructionText = /\b(?:translate the following|only output the translated|reference the following translations|copy placeholders exactly|a previous attempt failed validation|keep every placeholder exactly once|intento anterior fall[oó](?:\s+en)?\s+la validaci[oó]n|mant[eé]n(?:ga)? cada (?:marcador|placeholder)|car[aá]cter por car[aá]cter|no (?:a[ñn]adas|agregues?) ning[uú]n (?:marcador|placeholder)|copia(?:r)? los (?:marcadores|placeholders) exactamente|solo (?:devuelve|muestra|imprime) el texto traducido)\b/i;
+
+export function hasInstructionResidue(source, candidate) {
+    return typeof candidate === 'string'
+        && instructionText.test(candidate)
+        && !(typeof source === 'string' && instructionText.test(source));
+}
+
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const asAbortError = () => Object.assign(new Error('Translation aborted'), { name: 'AbortError' });
 const now = () => globalThis.performance?.now?.() ?? Date.now();
@@ -113,8 +121,7 @@ export function createHyMT2Translator({ url, model = 'hy-mt2-1.8b-q8', glossary,
                 try { validateVariables(originalCore, restored); }
                 catch (error) { throw Object.assign(error, { code: 'literal_token_contract' }); }
                 if (JSON.stringify(sourceTokens(originalCore).sort()) !== JSON.stringify(sourceTokens(restored).sort())) throw Object.assign(new Error('literal_token_contract'), { code: 'literal_token_contract' });
-                const instructionText = /\b(?:translate the following|only output the translated|reference the following translations|copy placeholders exactly|a previous attempt failed validation|keep every placeholder exactly once|intento anterior fall[oó](?:\s+en)?\s+la validaci[oó]n|mant[eé]n(?:ga)? cada (?:marcador|placeholder)|car[aá]cter por car[aá]cter|no (?:a[ñn]adas|agregues?) ning[uú]n (?:marcador|placeholder)|copia(?:r)? los (?:marcadores|placeholders) exactamente|solo (?:devuelve|muestra|imprime) el texto traducido)\b/i;
-                if (instructionText.test(restored) && !instructionText.test(originalCore)) throw Object.assign(new Error('instruction_residue'), { code: 'instruction_residue' });
+                if (hasInstructionResidue(originalCore, restored)) throw Object.assign(new Error('instruction_residue'), { code: 'instruction_residue' });
                 output.push(leading + restored + trailing);
             } catch (error) {
                 if (signal?.aborted || error?.name === 'AbortError') {

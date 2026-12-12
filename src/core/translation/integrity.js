@@ -1,4 +1,4 @@
-import { protectVariables, restoreVariables } from '../../utils/tokenizer.js';
+import { protectVariables, restoreVariables, validateLineBreaks } from '../../utils/tokenizer.js';
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -49,13 +49,16 @@ export const prepareTranslation = source => {
 
 export const finalizeTranslation = (source, translated, maps) => {
     validateTranslationShape(source, translated);
-    const visit = (value, path) => {
-        if (typeof value === 'string') return restoreVariables(value, maps.get(JSON.stringify(path)) || {});
-        if (Array.isArray(value)) return value.map((item, index) => visit(item, [...path, index]));
-        if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item, [...path, key])]));
+    const visit = (src, value, path) => {
+        if (typeof value === 'string') {
+            validateLineBreaks(src, value);
+            return restoreVariables(value, maps.get(JSON.stringify(path)) || {});
+        }
+        if (Array.isArray(value)) return value.map((item, index) => visit(src[index], item, [...path, index]));
+        if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(src[key], item, [...path, key])]));
         return value;
     };
-    return visit(translated, []);
+    return visit(source, translated, []);
 };
 
 export const translateChunks = async ({ chunks, splitType, translate, status, wait = () => Promise.resolve(), onChunk = () => {} }) => {

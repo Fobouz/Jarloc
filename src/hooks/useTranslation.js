@@ -1,5 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import JSZip from 'jszip';
+import { decodeText } from '../utils/encoding.js';
 import { translateHyMT2Document } from '../core/translators/hymt2Document.js';
+import { hasInstructionResidue } from '../core/translators/hymt2Experimental.js';
 import { validateHyMT2ResourceInput } from '../core/translators/hymt2Resources.js';
 import { parseModLanguageJSON, partitionLanguageDocument } from '../core/parsers/modLanguageJSON.js';
 import { translateWithGemini } from '../core/translators/gemini';
@@ -10,7 +13,7 @@ import { prepareTranslation, finalizeTranslation, translateChunks, createOperati
 import { validateVariables, validateLineBreaks } from '../utils/tokenizer.js';
 import { retryTranslation, isTemporaryProviderError } from '../core/translation/retry.js';
 import { createRateLimiter } from '../core/translation/rateLimiter.js';
-import { createModelRouter, expandSmartRoutes, getRouteCapabilities, routeKey } from '../core/translation/modelRouter.js';
+import { LOCAL_PROVIDERS, createModelRouter, getRouteCapabilities, resolveTranslationRoutes, routeKey } from '../core/translation/modelRouter.js';
 import { openDocumentProgress } from '../core/storage/documentProgress.js';
 import { guideMEPath, extractGuideMEStrings, applyGuideMETranslations } from '../core/processors/guideME.js';
 import { useTranslationTimer } from './useTranslationTimer.js';
@@ -18,12 +21,20 @@ import { openTranslationMemory } from '../core/storage/translationMemory.js';
 import { partitionMemoryDocument, documentTextEntries } from '../core/translation/memoryDocument.js';
 import { memoryContext } from '../core/translation/memoryContext.js';
 
+function countStringLeaves(node) {
+    if (typeof node === 'string') return 1;
+    if (Array.isArray(node)) return node.reduce((sum, item) => sum + countStringLeaves(item), 0);
+    if (node && typeof node === 'object') return Object.values(node).reduce((sum, item) => sum + countStringLeaves(item), 0);
+    return 0;
+}
+
 function validateChunkIntegrity(sourceNode, translatedNode) {
     validateTranslationShape(sourceNode, translatedNode);
     const walk = (src, dst) => {
         if (typeof src === 'string') {
             validateVariables(src, dst);
             validateLineBreaks(src, dst);
+            if (hasInstructionResidue(src, dst)) throw new Error('Residuo de instrucciones en la traducción.');
             return;
         }
         if (Array.isArray(src)) {
@@ -37,30 +48,39 @@ function validateChunkIntegrity(sourceNode, translatedNode) {
     walk(sourceNode, translatedNode);
 }
 
-function salvageChunkIntegrity(sourceObj, translatedObj) {
-    validateTranslationShape(sourceObj, translatedObj);
-    if (!sourceObj || typeof sourceObj !== 'object' || Array.isArray(sourceObj)) {
-        return { merged: translatedObj, salvagedKeys: [] };
-    }
-    const merged = {};
-    const salvagedKeys = [];
-    for (const key of Object.keys(sourceObj)) {
-        const src = sourceObj[key];
-        const dst = translatedObj[key];
-        if (typeof src === 'string') {
-            try {
-                validateVariables(src, dst);
-                validateLineBreaks(src, dst);
-                merged[key] = dst;
-            } catch {
-                merged[key] = src;
-                salvagedKeys.push(key);
-            }
-        } else {
-            merged[key] = dst;
+function salvageChunkIntegrity(sourceNode, translatedNode, keyPath = []) {
+    validateTranslationShape(sourceNode, translatedNode);
+    if (typeof sourceNode === 'string') {
+        try {
+            validateVariables(sourceNode, translatedNode);
+            validateLineBreaks(sourceNode, translatedNode);
+            if (hasInstructionResidue(sourceNode, translatedNode)) throw new Error('Residuo de instrucciones en la traducción.');
+            return { merged: translatedNode, salvagedPaths: [] };
+        } catch {
+            return { merged: sourceNode, salvagedPaths: [keyPath] };
         }
     }
-    return { merged, salvagedKeys };
+    if (Array.isArray(sourceNode)) {
+        const merged = [];
+        const salvagedPaths = [];
+        for (let i = 0; i < sourceNode.length; i++) {
+            const child = salvageChunkIntegrity(sourceNode[i], translatedNode[i], [...keyPath, i]);
+            merged.push(child.merged);
+            salvagedPaths.push(...child.salvagedPaths);
+        }
+        return { merged, salvagedPaths };
+    }
+    if (sourceNode && typeof sourceNode === 'object') {
+        const merged = {};
+        const salvagedPaths = [];
+        for (const key of Object.keys(sourceNode)) {
+            const child = salvageChunkIntegrity(sourceNode[key], translatedNode[key], [...keyPath, key]);
+            merged[key] = child.merged;
+            salvagedPaths.push(...child.salvagedPaths);
+        }
+        return { merged, salvagedPaths };
+    }
+    return { merged: translatedNode, salvagedPaths: [] };
 }
 
 export const useTranslation = (
@@ -149,7 +169,12 @@ export const useTranslation = (
         });
     };
 
+    const isStrictLocalActive = () => Boolean(engineSettings.strictLocalModeRef?.current ?? engineSettings.strictLocalMode);
+
     const invokeProvider = async ({ provider, model, localUrl, chunkContent, lang, signal, timeoutMs }) => {
+        if ((isStrictLocalActive() || providerRef.current === 'local') && provider !== 'local') {
+            throw new Error('Modo estrictamente local activo: se bloqueó el envío hacia un proveedor externo.');
+        }
         const currentKeys = apiKeysRef.current;
         if (provider === 'gemini') {
             return await translateWithGemini(currentKeys.gemini, model, chunkContent, lang, { signal, timeoutMs });
@@ -163,13 +188,14 @@ export const useTranslation = (
         throw new Error('Proveedor de traducción desconocido.');
     };
 
-    const acquireAndInvoke = async ({ route, chunkContent, lang, manualDelayMs, isActive, status, signal }) => {
+    const acquireAndInvoke = async ({ route, chunkContent, lang, manualDelayMs, minWaitMs = 0, reportToRouter = true, isActive, status, signal }) => {
         const capabilities = getRouteCapabilities(route.provider, route.model);
         await rateLimiterRef.current.acquire({
             provider: route.provider,
             model: route.model,
             chunkText: chunkContent,
             manualDelayMs,
+            minWaitMs,
             isActive,
             status,
             signal,
@@ -179,7 +205,7 @@ export const useTranslation = (
                     : reason === 'rpm'
                         ? 'límite de solicitudes/min'
                         : reason === 'cooldown'
-                            ? 'enfriamiento tras 429'
+                            ? 'enfriamiento del modelo'
                             : reason === 'manual'
                                 ? 'espera manual'
                                 : 'cadencia del proveedor';
@@ -198,7 +224,7 @@ export const useTranslation = (
                 timeoutMs: capabilities.timeoutMs
             });
             rateLimiterRef.current.onSuccess({ provider: route.provider, model: route.model });
-            modelRouterRef.current.recordSuccess(route);
+            if (reportToRouter) modelRouterRef.current.recordSuccess(route);
             return response;
         } catch (error) {
             if (Number(error?.status) === 429) {
@@ -208,7 +234,7 @@ export const useTranslation = (
                     retryAfterMs: error.retryAfterMs
                 });
             }
-            modelRouterRef.current.recordFailure(route, error);
+            if (reportToRouter) modelRouterRef.current.recordFailure(route, error);
             throw error;
         }
     };
@@ -223,7 +249,7 @@ export const useTranslation = (
                 model: selectedModelRef.current || model,
                 localUrl
             };
-            return await acquireAndInvoke({ route, chunkContent, lang, manualDelayMs, isActive, status, signal });
+            return await acquireAndInvoke({ route, chunkContent, lang, manualDelayMs, reportToRouter: false, isActive, status, signal });
         }, {
             attempts: retries, maxRetryAfterMs: 35000, overloadMinDelayMs: 6000, isActive, status, signal,
             onRetry: ({ attempt, retries, delay }) => log(`Proveedor temporalmente no disponible. Reintento ${attempt}/${retries} en ${delay / 1000} s.`, 'warning')
@@ -239,6 +265,8 @@ export const useTranslation = (
                 chunkContent,
                 lang,
                 manualDelayMs,
+                minWaitMs: pick.waitMs || 0,
+                reportToRouter: true,
                 isActive,
                 status,
                 signal
@@ -251,7 +279,7 @@ export const useTranslation = (
         const { chunks: subChunks } = splitJson(chunkObj, maxKeys);
         const parts = subChunks?.length ? subChunks : [chunkObj];
         const merged = {};
-        for (const part of parts) {
+        for (const [partIndex, part] of parts.entries()) {
             if (isCancellationError(null, isActive, status, signal)) {
                 throw new Error('Traducción detenida por el usuario.');
             }
@@ -261,6 +289,8 @@ export const useTranslation = (
                 chunkContent: subContent,
                 lang,
                 manualDelayMs,
+                minWaitMs: partIndex === 0 ? (pick.waitMs || 0) : 0,
+                reportToRouter: true,
                 isActive,
                 status,
                 signal
@@ -270,7 +300,7 @@ export const useTranslation = (
         return merged;
     };
 
-    const translateWithSmartRouting = async ({ routes, chunkObj, chunkContent, keyCount, totalResourceKeys = 0, stickyScope = null, lang, preferredKeyRef, isActive, status, signal, manualDelayMs }) => {
+    const translateWithSmartRouting = async ({ routes, chunkObj, chunkContent, keyCount, totalResourceKeys = 0, stickyScope = null, lang, preferredKeyRef, isActive, status, signal, manualDelayMs, onSalvage = null }) => {
         return retryTranslation(async () => {
             const triedKeys = new Set();
             let lastError = null;
@@ -328,11 +358,13 @@ export const useTranslation = (
                                 modelRouterRef.current.recordFailure(pick.route, validationError);
                                 throw validationError;
                             }
-                            if (chunkObj && typeof chunkObj === 'object' && !Array.isArray(chunkObj)) {
-                                const { merged, salvagedKeys } = salvageChunkIntegrity(chunkObj, response);
-                                const totalKeysInChunk = Object.keys(chunkObj).length;
-                                if (salvagedKeys.length > 0 && (salvagedKeys.length < totalKeysInChunk || !hasAnotherRoute)) {
-                                    log(`⚠️ ${pick.route.provider} (${pick.route.model}): se conservó el original en ${salvagedKeys.length} clave(s) por formato/saltos de línea (${salvagedKeys.slice(0, 3).join(', ')}) para continuar el lote.`, 'warning');
+                            if (chunkObj && typeof chunkObj === 'object') {
+                                const { merged, salvagedPaths } = salvageChunkIntegrity(chunkObj, response);
+                                const totalLeaves = countStringLeaves(chunkObj);
+                                if (salvagedPaths.length > 0 && (salvagedPaths.length < totalLeaves || !hasAnotherRoute)) {
+                                    const labels = salvagedPaths.map(path => path.map(String).join('.'));
+                                    log(`⚠️ ${pick.route.provider} (${pick.route.model}): se conservó el original en ${salvagedPaths.length} clave(s) por formato/saltos de línea (${labels.slice(0, 3).join(', ')}) para continuar el lote.`, 'warning');
+                                    onSalvage?.(salvagedPaths);
                                     if (stickyScope) stickyRouteRef.current = { scope: stickyScope, key: pick.key };
                                     return merged;
                                 }
@@ -367,7 +399,20 @@ export const useTranslation = (
             }
 
             if (lastError) {
-                if (!anyRecoverable && Number(lastError?.status) === 429) lastError.retryAfterMs = 86_400_000;
+                if (!anyRecoverable && Number(lastError?.status) === 429) {
+                    lastError.retryAfterMs = 86_400_000;
+                } else if (anyRecoverable) {
+                    const nextAvailable = modelRouterRef.current.selectRoute({
+                        routes,
+                        chunkText: chunkContent,
+                        keyCount,
+                        totalResourceKeys,
+                        manualDelayMs
+                    });
+                    if (nextAvailable?.waitMs > 0) {
+                        lastError.retryAfterMs = Math.max(Number(lastError.retryAfterMs) || 0, nextAvailable.waitMs);
+                    }
+                }
                 throw lastError;
             }
             throw new Error('Todos los proveedores conectados alcanzaron su límite o no están disponibles.');
@@ -415,10 +460,12 @@ export const useTranslation = (
 
         try {
             await waitActive();
+            if (isStrictLocalActive() && !LOCAL_PROVIDERS.has(providerRef.current)) {
+                throw new Error('El modo estrictamente local está activo. Cambiá a Local o Hy-MT2, o desactivá el modo estrictamente local en Opciones avanzadas.');
+            }
             const resourcePath = sourceDescriptor?.memoryResource || sourceDescriptor?.path || resourceId;
             let guideSource = sourceDescriptor?.content;
             if (guideMEPath(resourcePath) && guideSource === undefined && /\.(jar|zip)$/i.test(files[0]?.name || '')) {
-                const { default: JSZip } = await import('jszip');
                 const zip = engineSettings.getArchive ? await engineSettings.getArchive(files[0]) : await JSZip.loadAsync(files[0]);
                 guideSource = await zip.file(resourcePath)?.async('string');
             }
@@ -438,8 +485,6 @@ export const useTranslation = (
                 // Quest text is an extracted virtual document, not a JSON member of the ZIP.
                 let originalResource = (sourceDescriptor?.path ? sourceDescriptor : null) || (!isBatchMode && engineSettings.questSource?.path === resourceId ? engineSettings.questSource : null);
                 if (!originalResource && !isBatchMode && /\.(jar|zip)$/i.test(files[0]?.name || '') && (/\.(json|lang)$/i.test(resourceId) || guideMEPath(resourceId))) {
-                    const { default: JSZip } = await import('jszip');
-                    const { decodeText } = await import('../utils/encoding.js');
                     const zip = engineSettings.getArchive ? await engineSettings.getArchive(files[0]) : await JSZip.loadAsync(files[0]);
                     const entry = zip.file(resourceId);
                     if (!entry) throw new Error('No se encuentra la fuente original para validar Hy-MT2.');
@@ -504,14 +549,27 @@ export const useTranslation = (
                 ? `${resourceId.split(':')[0]}:${sourceDescriptor.memoryResource}`
                 : resourceId;
             const stickyPreferred = stickyRouteRef.current.scope === stickyScope ? stickyRouteRef.current.key : null;
-            const rawConnections = engineSettings.smartRoutingEnabled !== false
-                ? (engineSettings.routableConnectionsRef?.current || engineSettings.routableConnections || [])
-                : [];
-            const smartRoutes = expandSmartRoutes(rawConnections);
-            const useSmartRouting = smartRoutes.length >= 2;
-            const activeRoutes = useSmartRouting
-                ? smartRoutes
+            const rawConnections = engineSettings.routableConnectionsRef?.current || engineSettings.routableConnections || [];
+            const modelFailoverEnabled = engineSettings.smartRoutingEnabled === false
+                ? false
+                : (engineSettings.modelFailoverEnabledRef?.current ?? engineSettings.modelFailoverEnabled ?? true);
+            const crossProviderRoutingEnabled = engineSettings.smartRoutingEnabled === false
+                ? false
+                : Boolean(engineSettings.crossProviderRoutingEnabledRef?.current ?? engineSettings.crossProviderRoutingEnabled ?? false);
+            const routeResolution = resolveTranslationRoutes({
+                activeProvider: providerRef.current,
+                selectedModel: selectedModelRef.current || model,
+                localUrl,
+                routableConnections: rawConnections,
+                modelFailoverEnabled,
+                crossProviderRoutingEnabled,
+                strictLocalMode: isStrictLocalActive()
+            });
+            if (routeResolution.blockedReason) throw new Error(routeResolution.blockedReason);
+            const activeRoutes = routeResolution.routes.length
+                ? routeResolution.routes
                 : [{ provider: providerRef.current, model: selectedModelRef.current || model, localUrl }];
+            const useSmartRouting = routeResolution.useSmartRouting;
             const preferredKeyRef = {
                 current: useSmartRouting
                     ? (modelRouterRef.current.selectRoute({ routes: activeRoutes, chunkText: protectedContent, keyCount, totalResourceKeys, preferredKey: stickyPreferred, manualDelayMs })?.key || null)
@@ -524,6 +582,23 @@ export const useTranslation = (
             const chunkSize = (useSmartRouting ? preferredKeyRef.current?.startsWith('local:') : providerRef.current === 'local') ? 8 : initialCaps.maxChunkKeys;
             const splitResult = needsSplit ? splitJson(protectedSource, chunkSize) : null;
             const chunks = splitResult?.chunks?.length ? splitResult.chunks : [protectedSource];
+            const salvagedPathKeys = new Set();
+            let listOffset = 0;
+            const recordSalvagedPaths = (paths, offset = 0) => {
+                for (const rawPath of paths) {
+                    const normalizedPath = splitResult?.type === 'list' && typeof rawPath[0] === 'number'
+                        ? [rawPath[0] + offset, ...rawPath.slice(1)]
+                        : rawPath;
+                    const serialized = JSON.stringify(normalizedPath);
+                    if (salvagedPathKeys.has(serialized)) continue;
+                    salvagedPathKeys.add(serialized);
+                    sourceDescriptor?.onFallback?.({
+                        key: normalizedPath.map(String).join('.'),
+                        keyPath: normalizedPath,
+                        reason: 'Formato o saltos de línea alterados por el proveedor; original conservado'
+                    });
+                }
+            };
             setChunkProgress({ current: 0, total: chunks.length > 1 ? chunks.length : 0 });
             const combined = await translateChunks({
                 chunks,
@@ -537,6 +612,8 @@ export const useTranslation = (
                     }
                 },
                 translate: async chunk => {
+                    const currentOffset = listOffset;
+                    if (splitResult?.type === 'list' && Array.isArray(chunk)) listOffset += chunk.length;
                     const chunkContent = JSON.stringify(chunk);
                     const chunkKeys = Array.isArray(chunk) ? chunk.length : Object.keys(chunk).length;
                     if (useSmartRouting) {
@@ -552,11 +629,14 @@ export const useTranslation = (
                             isActive,
                             status,
                             signal: controller.signal,
-                            manualDelayMs
+                            manualDelayMs,
+                            onSalvage: paths => recordSalvagedPaths(paths, currentOffset)
                         });
                     }
                     const currentModel = selectedModelRef.current || model;
-                    return await translateWithRetry(currentModel, chunkContent, lang, localUrl, 3, isActive, status, controller.signal, manualDelayMs);
+                    const singleResult = await translateWithRetry(currentModel, chunkContent, lang, localUrl, 3, isActive, status, controller.signal, manualDelayMs);
+                    validateChunkIntegrity(chunk, singleResult);
+                    return singleResult;
                 }
             });
             if (!isActive() || controller.signal.aborted) throw new Error('Traducción detenida por el usuario.');
@@ -564,7 +644,8 @@ export const useTranslation = (
             const translated = Array.isArray(fresh) ? fresh : { ...recovered.restored, ...fresh };
             if (guideMEPath(resourcePath)) applyGuideMETranslations(guideSource, translated);
             await waitActive();
-            await memory?.acceptMany(documentTextEntries(translated));
+            const memoryEntries = documentTextEntries(translated).filter(([path]) => !salvagedPathKeys.has(JSON.stringify(path)));
+            await memory?.acceptMany(memoryEntries);
             assertActive();
             return Object.keys(metadata).length ? { ...translated, ...metadata } : translated;
         } finally {
@@ -592,7 +673,6 @@ export const useTranslation = (
             if (providerRef.current !== 'hymt2') log("Traducción completada correctamente.", 'success');
 
             if (guideMEPath(currentPath)) {
-                const { default: JSZip } = await import('jszip');
                 const zip = engineSettings.getArchive ? await engineSettings.getArchive(files[0]) : await JSZip.loadAsync(files[0]);
                 const original = await zip.file(currentPath).async('string');
                 if (JSON.stringify(extractGuideMEStrings(original)) !== JSON.stringify(JSON.parse(fileContent))) throw new Error('La fuente GuideME cambió durante la traducción.');

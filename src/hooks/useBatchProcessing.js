@@ -158,7 +158,7 @@ export const useBatchProcessing = (
                 const recordFallback = path => entry => {
                     pendingLanguages++;
                     newBatchFiles[i].retryable = true;
-                    newBatchFiles[i].pendingTranslations.push({ path, key: entry.key, reason: 'Respuesta local inválida; original conservado' });
+                    newBatchFiles[i].pendingTranslations.push({ path, key: entry.key, reason: entry.reason || 'Respuesta local inválida; original conservado' });
                 };
                 try {
                     if (/\.json$/i.test(newBatchFiles[i].name)) {
@@ -269,7 +269,8 @@ export const useBatchProcessing = (
                                         return processSingleFileTranslation(JSON.stringify(content), selectedModelRef.current || selectedModel, targetLang, localUrl, true, operationStatusRef, translationDelay, newBatchFiles[i].name + ':' + path, {
                                             memoryResource: path,
                                             workload: chunkMeta,
-                                            ...(acceptUnit ? { onValidated: (keyPath, value) => acceptUnit(keyPath[0], value) } : {})
+                                            ...(acceptUnit ? { onValidated: (keyPath, value) => acceptUnit(keyPath[0], value) } : {}),
+                                            onFallback: entry => chunkMeta?.reportFallback?.(entry.keyPath?.[0] ?? entry.key, entry.reason)
                                         }, controller.signal);
                                     }, checkpoint, async () => {
                                         while (batchStatusRef.current === 'paused' && isActive()) await delay(250, controller.signal);
@@ -286,7 +287,8 @@ export const useBatchProcessing = (
                                         unitCheckpoints: engineKey !== 'api',
                                         continueOnTranslationError: engineKey !== 'api',
                                         onSourceRepair: repair => log(repair.kind === 'non-string-values' ? `[Fuente] ${repair.path}: ${repair.reason}` : `[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
-                                        onIgnoredExisting: entry => log(`[Idioma incluido] ${entry.path}: ${entry.key} necesita nueva traducción por variables o formato distintos.`, 'warning')
+                                        onIgnoredExisting: entry => log(`[Idioma incluido] ${entry.path}: ${entry.key} necesita nueva traducción por variables o formato distintos.`, 'warning'),
+                                        onIgnoredSaved: entry => log(`[Progreso guardado] ${entry.path}: ${entry.key} descartado por residuo de instrucciones; se retraducirá.`, 'warning')
                                     });
                                     pendingLanguages = result.pending.length;
                                     newBatchFiles[i].pendingTranslations = result.pending;
@@ -479,7 +481,6 @@ export const useBatchProcessing = (
         }
 
         try {
-            const JSZip = (await import('jszip')).default;
             const megaZip = new JSZip();
 
             const languagePacks = completedFiles.filter(file => file.resourcePack);
@@ -621,7 +622,8 @@ export const useBatchProcessing = (
                         unitCheckpoints: true,
                         continueOnTranslationError: true,
                         onSourceRepair: repair => log(repair.kind === 'non-string-values' ? `[Fuente] ${repair.path}: ${repair.reason}` : `[Fuente] ${repair.path}: duplicado ${repair.key} resuelto explícitamente para SHA-256 ${repair.sha256}. ${repair.reason}`, 'warning'),
-                        onIgnoredExisting: item => log(`[Idioma incluido] ${item.path}: ${item.key} necesita nueva traducción por variables o formato distintos.`, 'warning')
+                        onIgnoredExisting: item => log(`[Idioma incluido] ${item.path}: ${item.key} necesita nueva traducción por variables o formato distintos.`, 'warning'),
+                        onIgnoredSaved: item => log(`[Progreso guardado] ${item.path}: ${item.key} descartado por residuo de instrucciones; requiere revisión.`, 'warning')
                     }
                 );
                 if (!isActive()) return;

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { FolderOpen, Download, ShieldCheck, CheckCircle2, Package } from 'lucide-react';
 import Button from './ui/Button';
-import { CLIENT, FABRIC_CLIENTS, NEOFORGE_CLIENT, QUEST_VERSIONS, inspectPrismInstance, installPrismTranslation, installPrismResourcePack, validatePrismMapping } from '../core/prism/install.js';
+import { CLIENT, FABRIC_CLIENTS, NEOFORGE_CLIENT, QUEST_VERSIONS, inspectPrismInstance, installPrismTranslation, installPrismResourcePack, sha256, validatePrismMapping } from '../core/prism/install.js';
 
 export default function PrismPreparation({ getMapping, getResources, lang = 'es_es', disabled, log }) {
     const resources = Boolean(getResources);
@@ -84,7 +84,6 @@ export default function PrismPreparation({ getMapping, getResources, lang = 'es_
             const versions = client.quests || QUEST_VERSIONS;
             const loaderDescription = manualLoader === 'neoforge' ? `NeoForge ${client.loaders.join(' o ')}` : manualLoader === 'fabric' ? `Fabric Loader ${client.minimumLoader} o posterior` : 'Forge 47';
             const data = await clientBytes(client);
-            const { sha256 } = await import('../core/prism/install.js');
             if (await sha256(data) !== client.sha256) throw new Error('El mod incluido no coincide con la versión comprobada.');
             const zip = new JSZip();
             zip.file(`mods/${client.name}`, data);

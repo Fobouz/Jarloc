@@ -1,5 +1,6 @@
 import { localeFor } from '../locales.js';
 import { validateVariables } from '../../utils/tokenizer.js';
+import { hasInstructionResidue } from '../translators/hymt2Experimental.js';
 
 // Independent database: never migrate or overwrite recovery checkpoints.
 const DATABASE = 'jarloc-translation-memory';
@@ -12,6 +13,7 @@ const digest = async text => Array.from(new Uint8Array(await crypto.subtle.diges
 export function validMemoryText(source, value) {
     if (typeof value !== 'string' || value.length > MAX_TEXT || (source.trim() && !value.trim())) return false;
     if (!source.trim()) return value === source;
+    if (hasInstructionResidue(source, value)) return false;
     try {
         validateVariables(source, value);
         // Conservative: preserve the sequence of newline types and backslashes.
